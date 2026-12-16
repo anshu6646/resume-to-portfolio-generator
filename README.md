@@ -90,7 +90,7 @@ npm start         # Express serves the API and the built app on http://localhost
 
 ### Other scripts
 | Command | What it does |
-|---|---|---|
+|---|---|
 | `npm test` | Runs the backend tests (parsers, normaliser, validation, end to end) |
 | `npm run samples` | Regenerates the synthetic sample resumes in `sample-resumes/` |
 
