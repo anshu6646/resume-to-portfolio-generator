@@ -1,0 +1,95 @@
+import { GoogleGenAI } from '@google/genai';
+import { z } from 'zod';
+import { config } from '../../config.js';
+import { ResumeSchema } from '../../schema/resumeSchema.js';
+import { AppError } from '../../utils/AppError.js';
+import { SYSTEM_PROMPT, USER_PROMPT } from './prompt.js';
+
+let client;
+const getClient = () => (client ??= new GoogleGenAI({ apiKey: config.geminiApiKey }));
+
+// The same zod schema, converted to JSON Schema, tells Gemini the exact output shape.
+const { $schema, ...RESUME_JSON_SCHEMA } = z.toJSONSchema(ResumeSchema);
+
+/**
+ * Sends the PDF itself to Gemini and asks for JSON matching ResumeSchema.
+ * Gemini reads the PDF directly (layout and scanned pages too).
+ */
+export async function parseWithGemini(pdfBuffer) {
+  const request = (model) =>
+    getClient().interactions.create(
+      {
+        model,
+        system_instruction: SYSTEM_PROMPT,
+        input: [
+          { type: 'document', data: pdfBuffer.toString('base64'), mime_type: 'application/pdf' },
+          { type: 'text', text: USER_PROMPT },
+        ],
+        generation_config: { thinking_level: 'low', max_output_tokens: 16000 },
+        response_format: { type: 'text', mime_type: 'application/json', schema: RESUME_JSON_SCHEMA },
+      },
+      // The SDK's own retry re-sends a request body that was already used, which fails.
+      // We retry ourselves instead, with a fresh request each time (see withRetry).
+      { maxRetries: 0, timeout: 60_000 },
+    );
+
+  let interaction;
+  try {
+    try {
+      interaction = await withRetry(() => request(config.geminiModel), 2);
+    } catch (err) {
+      // Main model busy or down: try the lighter backup model before giving up.
+      const fallback = config.geminiFallbackModel;
+      if (!isTemporary(err) || !fallback || fallback === config.geminiModel) throw err;
+      console.warn(`[gemini] ${config.geminiModel} unavailable; trying ${fallback}`);
+      interaction = await withRetry(() => request(fallback), 2);
+    }
+  } catch (err) {
+    console.warn(`[gemini] request failed: ${err.status ?? ''} ${err.message?.slice(0, 200)}`);
+    if (err.status === 400 && /api key/i.test(err.message ?? '')) throw authError();
+    if (err.status === 401 || err.status === 403) throw authError();
+    if (err.status === 429) {
+      throw new AppError(429, 'LLM_RATE_LIMIT', 'Too many requests right now. Please wait a minute and try again.');
+    }
+    if (err.status === 503) {
+      throw new AppError(503, 'LLM_BUSY', 'The AI service is very busy right now. Please try again in a minute.');
+    }
+    throw new AppError(502, 'LLM_ERROR', 'The AI service failed to process the resume. Please try again.');
+  }
+
+  // Never trust model output blindly: parse it, then check it against the schema.
+  let data;
+  try {
+    data = JSON.parse(interaction.output_text ?? '');
+  } catch {
+    throw new AppError(502, 'LLM_BAD_OUTPUT', 'The resume could not be organised. Please try again.');
+  }
+  const result = ResumeSchema.safeParse(data);
+  if (!result.success) {
+    console.warn('[gemini] output did not match schema:', result.error.issues.slice(0, 3));
+    throw new AppError(502, 'LLM_BAD_OUTPUT', 'The resume could not be organised. Please try again.');
+  }
+  return result.data;
+}
+
+/** Rate limits, server overload and network blips are worth retrying; bad requests are not. */
+const isTemporary = (err) => !err.status || err.status === 429 || err.status >= 500;
+
+/**
+ * Retries temporary failures, waiting 1s, then 2s, ... between attempts.
+ * Other errors are thrown at once.
+ */
+async function withRetry(request, attempts) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await request();
+    } catch (err) {
+      if (!isTemporary(err) || attempt >= attempts) throw err;
+      console.warn(`[gemini] attempt ${attempt} failed (${err.status ?? err.message?.slice(0, 80)}); retrying`);
+      await new Promise((r) => setTimeout(r, 1000 * attempt));
+    }
+  }
+}
+
+const authError = () =>
+  new AppError(500, 'LLM_AUTH', 'The server\'s AI API key is invalid. Check GEMINI_API_KEY.');
