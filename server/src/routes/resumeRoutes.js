@@ -4,6 +4,8 @@ import { llmProvider, useLlm } from '../config.js';
 import { uploadResume } from '../middleware/upload.js';
 import { enhanceItems } from '../services/enhanceService.js';
 import { processResume } from '../services/resumeService.js';
+import { writeSummary } from '../services/summaryService.js';
+import { ResumeSchema } from '../schema/resumeSchema.js';
 import { AppError } from '../utils/AppError.js';
 
 const router = Router();
@@ -61,6 +63,20 @@ router.post('/resume/enhance', async (req, res) => {
     `[enhance] ${body.data.items.length} items -> ${result.suggestions.length} suggestions, ${result.dropped} dropped in ${Date.now() - started} ms`,
   );
   res.json(result);
+});
+
+/**
+ * POST /api/resume/summary
+ * Body: { resume }  (for a resume without an About text)
+ * 200: { about, source: "ai" | "template" }  about is null if there's too little to go on.
+ * Works without an AI key (template).
+ */
+router.post('/resume/summary', async (req, res) => {
+  const body = ResumeSchema.safeParse(req.body?.resume);
+  if (!body.success) {
+    throw new AppError(400, 'INVALID_REQUEST', 'Send { resume } in the same shape /resume/parse returns.');
+  }
+  res.json(await writeSummary(body.data));
 });
 
 export default router;

@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { enhanceText, getParserMode } from '../api/resumeApi.js';
+import { enhanceText, getParserMode, writeSummary } from '../api/resumeApi.js';
 import { buildEnhanceItems, suggestionsByField } from '../utils/enhance.js';
 import { fromForm, getAt, remapFlags, setAt, toForm } from '../utils/reviewForm.js';
 
@@ -64,6 +64,26 @@ export default function ReviewPage({ resume, review, onConfirm, onBack }) {
     };
   }, []);
 
+  // --- About text for resumes that have none ---------------------------------
+  // Offered as a suggestion (never filled in silently), written only from resume facts.
+  const [summaryLoading, setSummaryLoading] = useState(() => !resume.about);
+  useEffect(() => {
+    if (resume.about) return undefined;
+    const controller = new AbortController();
+    writeSummary(fromForm(toForm(resume)).resume, { signal: controller.signal })
+      .then(({ about, source }) => {
+        if (about) {
+          const label = source === 'ai' ? 'Suggested summary, written by AI from your resume' : 'Suggested summary, from your resume';
+          setSuggestions((s) => ({ ...s, about: { base: '', value: about, label } }));
+        }
+        setSummaryLoading(false);
+      })
+      .catch((err) => err.name !== 'AbortError' && setSummaryLoading(false));
+    return () => controller.abort();
+    // Runs once, for the resume the page opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // A suggestion only applies while the field still has the text it was made from.
   const suggestionFor = (path) => {
     const s = suggestions[path];
@@ -83,7 +103,7 @@ export default function ReviewPage({ resume, review, onConfirm, onBack }) {
     try {
       const { suggestions: list, dropped } = await enhanceText(items, { signal: controller.signal });
       const byField = suggestionsByField(snapshot, list);
-      setSuggestions(byField);
+      setSuggestions((s) => ({ ...s, ...byField }));
       setAi({ status: 'done', count: Object.keys(byField).length, dropped });
       // Bring the first suggestion into view.
       requestAnimationFrame(() =>
@@ -125,6 +145,7 @@ export default function ReviewPage({ resume, review, onConfirm, onBack }) {
         onConfirm={() => resolve(path)}
         suggestion={suggestionFor(path)?.value}
         suggestionBase={suggestionFor(path)?.base}
+        suggestionLabel={suggestionFor(path)?.label}
         onUseSuggestion={() => acceptSuggestion(path)}
         onDismissSuggestion={() => dropSuggestion(path)}
         {...opts}
@@ -164,7 +185,11 @@ export default function ReviewPage({ resume, review, onConfirm, onBack }) {
             {field('name', 'Full name')}
             {field('headline', 'Headline', { placeholder: 'e.g. Full Stack Developer' })}
           </div>
-          {field('about', 'About me', { multiline: true, rows: 4 })}
+          {field('about', 'About me', {
+            multiline: true,
+            rows: 4,
+            placeholder: summaryLoading ? 'Writing a short summary from your resume…' : 'A line or two about you',
+          })}
         </Card>
 
         <Card icon={Mail} title="Contact" flagged={countIn('contact')}>
@@ -207,8 +232,9 @@ export default function ReviewPage({ resume, review, onConfirm, onBack }) {
               <Entry key={i} title={p.name || `Project ${i + 1}`} removed={p._removed} onRemove={(r) => setRemoved(`projects.${i}`, r)}>
                 <div className="grid gap-4 sm:grid-cols-2">
                   {field(`projects.${i}.name`, 'Project name')}
-                  {field(`projects.${i}.link`, 'Link')}
+                  {field(`projects.${i}.link`, 'Live link', { placeholder: 'https://…' })}
                 </div>
+                {field(`projects.${i}.repo`, 'Code repository', { placeholder: 'github.com/…' })}
                 {field(`projects.${i}.description`, 'Description', { multiline: true, rows: 3 })}
                 {field(`projects.${i}.techStack`, 'Tech stack (comma separated)')}
               </Entry>
@@ -492,6 +518,7 @@ function Field({
   onConfirm,
   suggestion,
   suggestionBase,
+  suggestionLabel = 'Suggested wording',
   onUseSuggestion,
   onDismissSuggestion,
   multiline,
@@ -539,7 +566,7 @@ function Field({
       {suggestion != null && (
         <div data-suggestion className="mt-2 rounded-lg border border-violet-200 bg-violet-50 p-3">
           <p className="flex items-center gap-1.5 text-xs font-semibold text-violet-700">
-            <Sparkles className="h-3.5 w-3.5" /> Suggested wording
+            <Sparkles className="h-3.5 w-3.5" /> {suggestionLabel}
           </p>
           <div className="mt-1 space-y-1 text-[15px] text-slate-800">
             {/* Lines the AI left alone are faded, so the changes stand out. */}

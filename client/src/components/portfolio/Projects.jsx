@@ -1,5 +1,6 @@
 import { ArrowUpRight, FolderGit2 } from 'lucide-react';
 import { prettyUrl } from '../../utils/sections.js';
+import { GithubIcon } from './BrandIcons.jsx';
 import Section from './Section.jsx';
 
 export default function Projects({ items, muted }) {
@@ -15,16 +16,31 @@ export default function Projects({ items, muted }) {
               <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent-ink">
                 <FolderGit2 className="h-5 w-5" />
               </span>
-              {p.link && (
-                <a
-                  href={p.link}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-sm font-medium text-muted hover:text-accent-ink"
-                  title={prettyUrl(p.link)}
-                >
-                  View <ArrowUpRight className="h-4 w-4" />
-                </a>
+              {(p.link || p.repo) && (
+                <div className="flex items-center gap-4">
+                  {p.repo && (
+                    <a
+                      href={p.repo}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-accent-ink"
+                      title={prettyUrl(p.repo)}
+                    >
+                      <GithubIcon className="h-4 w-4" /> Code
+                    </a>
+                  )}
+                  {p.link && (
+                    <a
+                      href={p.link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-sm font-medium text-muted hover:text-accent-ink"
+                      title={prettyUrl(p.link)}
+                    >
+                      Live <ArrowUpRight className="h-4 w-4" />
+                    </a>
+                  )}
+                </div>
               )}
             </div>
             <h3 className="mt-5 text-lg font-semibold text-ink">{p.name}</h3>

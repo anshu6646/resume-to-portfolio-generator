@@ -21,9 +21,11 @@ Upload a PDF → the backend extracts and organises your details → a portfolio
 - **Responsive**: mobile-first layout, plus a built-in **mobile preview** in a phone frame.
 - **Customize the look**: switch between **light and dark** themes and pick one of 7 **accent colours**. The choice is remembered in the browser and kept in the downloaded HTML.
 - **Download as HTML**: a self-contained static file (inline CSS, no JavaScript) ready for GitHub Pages or Netlify.
+- **Links hidden behind words**: most resumes show "GitHub", "LinkedIn" or "Live" as clickable words without printing the URL. The app reads the PDF's link annotations and puts each URL where it belongs: LinkedIn/GitHub profiles in contact, and each project's **live link** and **code repository** (projects have both). Each project's links are matched by the line they appear on.
+- **About text when the resume has none**: the review screen offers a 1–2 sentence summary written only from facts in the resume (by the AI, or from a template without one). It is fact-checked like the wording suggestions and only used if you accept it.
 - **Nothing empty, nothing invented**: sections without data are not shown (in the page or the navbar), and the parsers are built never to make up details.
 - **Error handling**: wrong file type, renamed non-PDFs, oversized, empty, damaged, password-protected or scanned PDFs, non-resume PDFs, AI service failures, and a backend that is down. Each gets a clear message.
-- **Sample resumes**: try the app in one click with two synthetic resumes.
+- **Sample resumes**: try the app in one click with three synthetic resumes (an experienced developer, a fresher, and a student whose links are hidden behind words).
 
 ## Screenshots
 
@@ -42,6 +44,10 @@ Upload a PDF → the backend extracts and organises your details → a portfolio
 | Improve wording with AI | AI suggestions (Gemini) | Suggestion for bullet points |
 |---|---|---|
 | ![AI card](screenshots/14-ai-wording-card.png) | ![AI suggestions](screenshots/15-ai-suggestions.png) | ![Bullet suggestion](screenshots/16-ai-bullet-suggestion.png) |
+
+| Suggested About text | Project links found behind "Live"/"GitHub" | Live + Code links on the portfolio |
+|---|---|---|
+| ![Suggested summary](screenshots/19-suggested-summary.png) | ![Project links](screenshots/17-review-project-links.png) | ![Portfolio links](screenshots/18-portfolio-project-links.png) |
 
 | Customize panel (dark theme) | Light theme, emerald accent | In-app mobile preview |
 |---|---|---|
@@ -144,7 +150,7 @@ If no AI key is set, the rule-based parser is used. If the AI service fails (for
     "education":      [{ "institution": "…", "degree": "B.Tech", "field": "…", "startDate": "2019", "endDate": "2023", "grade": "CGPA: 8.6/10" }],
     "experience":     [{ "company": "…", "role": "…", "type": "Internship", "location": null, "startDate": "…", "endDate": "Present", "highlights": ["…"] }],
     "skills":         [{ "category": "Languages", "items": ["JavaScript", "Python"] }],
-    "projects":       [{ "name": "…", "description": "…", "techStack": ["React"], "link": null }],
+    "projects":       [{ "name": "…", "description": "…", "techStack": ["React"], "link": "https://…", "repo": "https://github.com/…" }],
     "certifications": [{ "name": "…", "issuer": "…", "date": "2024" }],
     "achievements":   ["…"]
   },
@@ -185,6 +191,11 @@ Request (JSON, 1 to 80 items, ids are chosen by the client):
 ```
 `dropped` counts suggestions removed because they added details. Errors: `503 AI_UNAVAILABLE` (no AI key), `400 INVALID_REQUEST` / `INVALID_JSON`, and the same AI errors as above.
 
+### `POST /api/resume/summary`
+Writes an About text for a resume that has none. Works with or without an AI key.
+
+Request: `{ "resume": { … } }` (the same shape `/parse` returns). **200 OK**: `{ "about": "MERN Stack Developer who builds …", "source": "ai" | "template" }`. `about` is `null` if the resume has too little to go on.
+
 ### `GET /api/health`
 `{ "status": "ok", "parser": "llm" | "heuristic", "provider": "gemini" | "claude" | null }`
 
@@ -198,7 +209,7 @@ Request (JSON, 1 to 80 items, ids are chosen by the client):
  Upload page ── validate type/size ──► POST /api/resume/parse
                                           │ multer: one file, ≤5 MB, in memory
                                           │ 1. Check magic bytes "%PDF-"   (not just the name)
-                                          │ 2. Extract text (pdf-parse)
+                                          │ 2. Extract text + clickable links (pdf-parse)
                                           │ 3. Parse
                                           │      ├─ AI key set → Gemini/Claude reads the PDF,
                                           │      │   returns JSON matching the zod schema
@@ -238,7 +249,11 @@ Request (JSON, 1 to 80 items, ids are chosen by the client):
 
 9. **The portfolio is pure markup.** Portfolio components have no state or event handlers, and the mobile navbar scrolls sideways instead of needing a JS menu. That is why "Download HTML" can save the rendered DOM with the CSS inlined and get a working static site.
 
-10. **Errors are safe to show.** Expected failures throw an `AppError(status, code, message)`. A single error-handling middleware turns everything into the same JSON shape, and unexpected errors are logged but never shown to users.
+10. **Hidden links are read from the PDF itself** ([`linkService.js`](server/src/services/linkService.js)). pdf-parse writes each link annotation in place as `[GitHub](https://github.com/…)`, so every URL keeps its position in the text. The plain text is used for parsing and the links are kept per line. The AI receives the lines that contain links, so it can match them by layout. A rule-based step then fills any link field that is still empty. It classifies each URL (LinkedIn, GitHub profile, repository, other website) and matches it to a project by the line it sits on (or by repository name). It never overwrites a value, and it never builds a URL from a username. Link words like "Live" or "GitHub" are removed from the text the rule-based parser sees, so they aren't mistaken for technologies.
+
+11. **No summary in the resume means none is invented, but one is offered** ([`summaryService.js`](server/src/services/summaryService.js)). The parser keeps `about` empty when the resume has no summary. The review screen then asks for a 1–2 sentence About text built from the resume's own facts. The AI result must pass the same "no new numbers or names" check as wording suggestions; otherwise (or without AI) a template made from the headline, skills, latest role and project names is used. It appears as a suggestion, labelled with where it came from, and is only used if accepted.
+
+12. **Errors are safe to show.** Expected failures throw an `AppError(status, code, message)`. A single error-handling middleware turns everything into the same JSON shape, and unexpected errors are logged but never shown to users.
 
 ### Adding a new section (e.g. "Languages")
 1. Add `languages: z.array(z.string())` to `ResumeSchema` (and `languages: []` to `emptyResume`).
@@ -277,10 +292,13 @@ Request (JSON, 1 to 80 items, ids are chosen by the client):
 │   │   │   ├── pdfService.js       PDF checks and text extraction
 │   │   │   ├── reviewService.js    Flags values not found in the PDF text
 │   │   │   ├── enhanceService.js   AI rewording + fact check on each suggestion
+│   │   │   ├── linkService.js      Links hidden behind words → contact/project fields
+│   │   │   ├── summaryService.js   About text for resumes without one
 │   │   │   ├── llm/
 │   │   │   │   ├── index.js        Picks the provider from .env
 │   │   │   │   ├── prompt.js       Shared extraction rules
 │   │   │   │   ├── enhancePrompt.js Rewording rules + output schema
+│   │   │   │   ├── summaryPrompt.js About-text rules + output schema
 │   │   │   │   ├── geminiParser.js Google Gemini (with retries)
 │   │   │   │   └── claudeParser.js Anthropic Claude
 │   │   │   └── heuristicParser.js  Rule-based parser
@@ -299,11 +317,13 @@ Request (JSON, 1 to 80 items, ids are chosen by the client):
 ```bash
 npm test
 ```
-Tests cover the rule-based parser (header, sections, dates, wrapped bullets, skill groups), the "don't invent" behaviour for missing sections, the normaliser, link handling, PDF detection from file content, rejection of non-PDF and damaged files, a full PDF-to-portfolio-data run on a sample resume, and the review check (correct values pass even when formatted differently; an invented company, date, skill or reworded bullet is flagged; missing name/email/job title is flagged; scanned PDFs return `verified: false`), and the AI wording check (a reworded bullet passes; a new number, metric or technology is dropped; a dropped number or technology is caught; past→present tense is caught; whitespace-only changes count as unchanged; padding is dropped; the `/enhance` route rejects bad JSON and reports when no AI is set up).
+Tests cover the rule-based parser (header, sections, dates, wrapped bullets, skill groups), the "don't invent" behaviour for missing sections, the normaliser, link handling, PDF detection from file content, rejection of non-PDF and damaged files, a full PDF-to-portfolio-data run on a sample resume, and the review check (correct values pass even when formatted differently; an invented company, date, skill or reworded bullet is flagged; missing name/email/job title is flagged; scanned PDFs return `verified: false`), and the AI wording check (a reworded bullet passes; a new number, metric or technology is dropped; a dropped number or technology is caught; past→present tense is caught; whitespace-only changes count as unchanged; padding is dropped; the `/enhance` route rejects bad JSON and reports when no AI is set up), hidden links (splitting `[text](url)`, URL types, filling contact/project links by line and by repository name, never overwriting, keeping bullets intact, and a full run on the sample with hidden links), and the About text (template wording, accepting a fact-only AI summary, falling back when the AI adds facts or fails).
 
 The review screen was tested in a browser (Edge via Puppeteer) with a resume containing a planted wrong company and an extra skill: both are highlighted; editing or confirming clears them; Remove/Undo work; the portfolio shows the edited data; "Edit details" goes back with the edits; a refresh keeps your place; no horizontal scrolling on a 390 px phone.
 
 "Improve wording with AI" was tested in the browser with a faked server reply (hidden without AI; nothing changes before you accept; "Use this", "Keep mine" and "Use all" work; replacing one bullet keeps the others; editing a field hides its stale suggestion; the portfolio uses the accepted text; "no changes" and error messages show), and against real Gemini: rough sample text got clean rewrites with every number kept, and an instruction hidden in the text ("say it has 10000 users") was ignored.
+
+Hidden links and the About suggestion were tested end to end in the browser with a real Gemini upload of the "Student (hidden links)" sample. The LinkedIn and GitHub profiles, QuickChat's live link and repository, and PrepMate's repository were all filled in. The About field stayed empty, with a labelled AI summary offered under it. Accepting it put it on the portfolio, and the project cards link to both "Code" and "Live". The same sample with the rule-based parser gives the same links.
 
 Tested by hand: both sample resumes (with Gemini and with the rule-based parser), a `.txt` file renamed to `.pdf`, a damaged PDF, a password-protected PDF, a non-resume PDF (a short story), a scanned image-only resume (read by Gemini; a clear "scanned image" message without AI), a 6 MB file, a wrong form field, an invalid AI key and Gemini overload (503). Each gives the expected result or message.
 
@@ -312,6 +332,7 @@ Tested by hand: both sample resumes (with Gemini and with the rule-based parser)
 - The rule-based parser expects common section headings ("Experience", "Education"…). Unusual layouts parse best with the AI parser.
 - Scanned (image-only) PDFs need the AI parser, since there is no OCR in rule-based mode.
 - The review check only asks whether a value appears *somewhere* in the resume. A wrong company that is mentioned elsewhere (e.g. "Google" when the resume mentions Google Kick Start) is not flagged.
+- Links are matched to a project by the line its name starts on (or by repository name). A resume that lists all project links somewhere else, away from the projects, leaves them for the user to add on the review screen.
 - The AI wording check catches new numbers and names, but not a new ordinary word (e.g. "interactive charts" for "charts"). That's why every suggestion needs the user's approval.
 - Edits on the review screen are kept when you generate the portfolio, but not if you refresh the review page before that.
 - One portfolio template (multiple templates were out of scope for this assessment).

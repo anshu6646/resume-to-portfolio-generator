@@ -35,7 +35,8 @@ const EMAIL_RE = /[\w.+-]+@[\w-]+\.[\w.-]+/;
 const PHONE_RE = /(?:\+?\d{1,3}[\s-]?)?(?:\(?\d{2,5}\)?[\s-]?)?\d{3,5}[\s-]?\d{4,5}/;
 const LINKEDIN_RE = /(?:https?:\/\/)?(?:[\w]+\.)?linkedin\.com\/[^\s|,]+/i;
 const GITHUB_RE = /(?:https?:\/\/)?(?:www\.)?github\.com\/[^\s|,]+/i;
-const URL_RE = /(?:https?:\/\/|www\.)[^\s|,]+|\b[\w-]+\.(?:dev|io|me|com|in|app|tech|site)(?:\/[^\s|,]*)?\b/i;
+// Bare domains must be lower case, so technology names like "Socket.IO" aren't taken for websites.
+const URL_RE = /(?:https?:\/\/|www\.)[^\s|,]+|\b[a-z0-9-]+\.(?:dev|io|me|com|in|app|tech|site)(?:\/[^\s|,]*)?\b/;
 const BULLET_RE = /^[•●▪◦‣∙○■□➢➤►\-*–]\s*/;
 
 const INSTITUTION_RE = /\b(university|college|institute|school|academy|iit|iiit|nit|bits|vidyalaya|polytechnic)\b/i;

@@ -1,6 +1,6 @@
 import { llmProvider } from '../../config.js';
-import { enhanceWithClaude, parseWithClaude } from './claudeParser.js';
-import { enhanceWithGemini, parseWithGemini } from './geminiParser.js';
+import { enhanceWithClaude, parseWithClaude, summarizeWithClaude } from './claudeParser.js';
+import { enhanceWithGemini, parseWithGemini, summarizeWithGemini } from './geminiParser.js';
 
 /**
  * Sends work to whichever AI provider is configured.
@@ -8,13 +8,18 @@ import { enhanceWithGemini, parseWithGemini } from './geminiParser.js';
  * same zod schemas, so the rest of the app doesn't care which one ran.
  */
 const PROVIDERS = {
-  gemini: { parse: parseWithGemini, enhance: enhanceWithGemini },
-  claude: { parse: parseWithClaude, enhance: enhanceWithClaude },
+  gemini: { parse: parseWithGemini, enhance: enhanceWithGemini, summarize: summarizeWithGemini },
+  claude: { parse: parseWithClaude, enhance: enhanceWithClaude, summarize: summarizeWithClaude },
 };
 
-/** PDF buffer -> resume data. */
-export function parseWithLlm(pdfBuffer) {
-  return PROVIDERS[llmProvider()].parse(pdfBuffer);
+/** PDF buffer (+ the lines that have clickable links) -> resume data. */
+export function parseWithLlm(pdfBuffer, linkLines) {
+  return PROVIDERS[llmProvider()].parse(pdfBuffer, linkLines);
+}
+
+/** Resume facts -> { about } (a 1-2 sentence summary). */
+export function summarizeWithLlm(facts) {
+  return PROVIDERS[llmProvider()].summarize(facts);
 }
 
 /** [{ id, text }] -> { items: [{ id, text }] } with reworded text. */

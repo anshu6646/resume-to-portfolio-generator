@@ -4,7 +4,8 @@ import { config } from '../../config.js';
 import { ResumeSchema } from '../../schema/resumeSchema.js';
 import { AppError } from '../../utils/AppError.js';
 import { ENHANCE_PROMPT, EnhanceSchema, enhanceInput } from './enhancePrompt.js';
-import { SYSTEM_PROMPT, USER_PROMPT } from './prompt.js';
+import { SYSTEM_PROMPT, userPrompt } from './prompt.js';
+import { SUMMARY_PROMPT, SummarySchema, summaryInput } from './summaryPrompt.js';
 
 let client;
 const getClient = () => (client ??= new GoogleGenAI({ apiKey: config.geminiApiKey }));
@@ -16,17 +17,18 @@ const jsonSchema = (schema) => {
 };
 const RESUME_JSON_SCHEMA = jsonSchema(ResumeSchema);
 const ENHANCE_JSON_SCHEMA = jsonSchema(EnhanceSchema);
+const SUMMARY_JSON_SCHEMA = jsonSchema(SummarySchema);
 
 /**
  * Sends the PDF itself to Gemini and asks for JSON matching ResumeSchema.
  * Gemini reads the PDF directly (layout and scanned pages too).
  */
-export function parseWithGemini(pdfBuffer) {
+export function parseWithGemini(pdfBuffer, linkLines) {
   return generateJson({
     system: SYSTEM_PROMPT,
     input: [
       { type: 'document', data: pdfBuffer.toString('base64'), mime_type: 'application/pdf' },
-      { type: 'text', text: USER_PROMPT },
+      { type: 'text', text: userPrompt(linkLines) },
     ],
     schema: ResumeSchema,
     jsonSchema: RESUME_JSON_SCHEMA,
@@ -41,6 +43,17 @@ export function enhanceWithGemini(items) {
     input: [{ type: 'text', text: enhanceInput(items) }],
     schema: EnhanceSchema,
     jsonSchema: ENHANCE_JSON_SCHEMA,
+    badOutput: 'The AI returned an unexpected result. Please try again.',
+  });
+}
+
+/** Asks Gemini for a short About text from resume facts. Returns { about }. */
+export function summarizeWithGemini(facts) {
+  return generateJson({
+    system: SUMMARY_PROMPT,
+    input: [{ type: 'text', text: summaryInput(facts) }],
+    schema: SummarySchema,
+    jsonSchema: SUMMARY_JSON_SCHEMA,
     badOutput: 'The AI returned an unexpected result. Please try again.',
   });
 }

@@ -41,15 +41,8 @@ export function checkSuggestion(original, suggestion) {
   if (after.replace(/\s+/g, ' ') === before.replace(/\s+/g, ' ')) return 'unchanged';
   if (after.length > Math.max(before.length * 1.5, before.length + 40)) return 'tooLong';
 
-  // Every number in the suggestion must already be in the original.
-  const knownNumbers = new Set(numbers(before));
-  const newNumber = numbers(after).find((n) => !knownNumbers.has(n));
-  if (newNumber) return `newNumber: ${newNumber}`;
-
-  // Every name-like word (a technology, company, product...) must be in the original too.
-  const knownWords = new Set(tokens(before).map(squash));
-  const newTerm = nameLikeTokens(after).find((t) => !isKnown(squash(t), knownWords));
-  if (newTerm) return `newTerm: ${newTerm}`;
+  const added = addedFacts(after, before);
+  if (added) return added;
 
   // ...and nothing factual may be dropped either: every number and name stays.
   const keptNumbers = new Set(numbers(after));
@@ -63,6 +56,21 @@ export function checkSuggestion(original, suggestion) {
   const tense = tenseChange(before, after);
   if (tense) return `tenseChange: ${tense}`;
 
+  return null;
+}
+
+/**
+ * Returns "newNumber: 50" / "newTerm: Kubernetes" if `text` contains a number or
+ * a name-like word (technology, company, product...) that `source` doesn't, else null.
+ */
+export function addedFacts(text, source) {
+  const knownNumbers = new Set(numbers(source));
+  const newNumber = numbers(text).find((n) => !knownNumbers.has(n));
+  if (newNumber) return `newNumber: ${newNumber}`;
+
+  const knownWords = new Set(tokens(source).map(squash));
+  const newTerm = nameLikeTokens(text).find((t) => !isKnown(squash(t), knownWords));
+  if (newTerm) return `newTerm: ${newTerm}`;
   return null;
 }
 

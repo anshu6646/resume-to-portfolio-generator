@@ -45,6 +45,19 @@ export async function enhanceText(items, { signal } = {}) {
   return data;
 }
 
+/**
+ * Asks for a short About text for a resume that has none.
+ * -> { about, source: "ai" | "template" }   (about is null if there's too little to go on)
+ */
+export function writeSummary(resume, { signal } = {}) {
+  return request('/api/resume/summary', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ resume }),
+    signal,
+  });
+}
+
 /** fetch() + JSON, with every failure turned into an ApiError with a friendly message. */
 async function request(url, options) {
   let res;

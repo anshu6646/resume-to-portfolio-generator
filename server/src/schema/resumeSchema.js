@@ -47,7 +47,8 @@ export const ProjectSchema = z.object({
   name: z.string(),
   description: str(),
   techStack: z.array(z.string()),
-  link: str(),
+  link: str().describe('Live demo / deployed site URL, only if the resume has one'),
+  repo: str().describe('Source code repository URL (GitHub, GitLab...), only if the resume has one'),
 });
 
 export const CertificationSchema = z.object({

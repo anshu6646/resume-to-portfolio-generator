@@ -27,6 +27,9 @@ export function toUrl(value) {
   return null; // not a usable link (e.g. just a username)
 }
 
+/** github.com/user/repo (not just github.com/user). */
+const isRepoUrl = (url) => /^https?:\/\/(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)\/[^/\s]+\/[^/\s]+/i.test(url);
+
 /** True when an object has at least one non-empty field. */
 const hasContent = (obj) =>
   Object.values(obj).some((v) => (Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined));
@@ -75,7 +78,10 @@ export function normalizeResume(input) {
         description: clean(p.description),
         techStack: cleanList(p.techStack),
         link: toUrl(p.link),
+        repo: toUrl(p.repo),
       }))
+      // A repository given as the project's "link" belongs in "repo".
+      .map((p) => (p.link && !p.repo && isRepoUrl(p.link) ? { ...p, link: null, repo: p.link } : p))
       .filter((p) => p.name),
     certifications: (r.certifications ?? [])
       .map((x) => ({ name: clean(x.name), issuer: clean(x.issuer), date: clean(x.date) }))

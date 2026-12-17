@@ -92,6 +92,7 @@ export function buildReviewFlags(resume, text) {
   resume.projects.forEach((p, i) => {
     checkShort(`projects.${i}.name`, p.name);
     checkShort(`projects.${i}.link`, p.link);
+    checkShort(`projects.${i}.repo`, p.repo);
     checkLong(`projects.${i}.description`, p.description);
     checkList(`projects.${i}.techStack`, p.techStack);
   });

@@ -4,7 +4,8 @@ import { config } from '../../config.js';
 import { ResumeSchema } from '../../schema/resumeSchema.js';
 import { AppError } from '../../utils/AppError.js';
 import { ENHANCE_PROMPT, EnhanceSchema, enhanceInput } from './enhancePrompt.js';
-import { SYSTEM_PROMPT, USER_PROMPT } from './prompt.js';
+import { SYSTEM_PROMPT, userPrompt } from './prompt.js';
+import { SUMMARY_PROMPT, SummarySchema, summaryInput } from './summaryPrompt.js';
 
 let client;
 const getClient = () => (client ??= new Anthropic({ apiKey: config.anthropicApiKey }));
@@ -14,7 +15,7 @@ const getClient = () => (client ??= new Anthropic({ apiKey: config.anthropicApiK
  * Claude reads the PDF's layout (columns, headings), which is more reliable
  * than plain extracted text, and it can also read scanned resumes.
  */
-export function parseWithClaude(pdfBuffer) {
+export function parseWithClaude(pdfBuffer, linkLines) {
   return generateJson({
     system: SYSTEM_PROMPT,
     content: [
@@ -22,7 +23,7 @@ export function parseWithClaude(pdfBuffer) {
         type: 'document',
         source: { type: 'base64', media_type: 'application/pdf', data: pdfBuffer.toString('base64') },
       },
-      { type: 'text', text: USER_PROMPT },
+      { type: 'text', text: userPrompt(linkLines) },
     ],
     schema: ResumeSchema,
     refused: 'This document could not be processed. Please upload a standard resume.',
@@ -36,6 +37,17 @@ export function enhanceWithClaude(items) {
     system: ENHANCE_PROMPT,
     content: enhanceInput(items),
     schema: EnhanceSchema,
+    refused: 'This text could not be processed by the AI.',
+    badOutput: 'The AI returned an unexpected result. Please try again.',
+  });
+}
+
+/** Asks Claude for a short About text from resume facts. Returns { about }. */
+export function summarizeWithClaude(facts) {
+  return generateJson({
+    system: SUMMARY_PROMPT,
+    content: summaryInput(facts),
+    schema: SummarySchema,
     refused: 'This text could not be processed by the AI.',
     badOutput: 'The AI returned an unexpected result. Please try again.',
   });

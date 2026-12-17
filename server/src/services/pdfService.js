@@ -1,5 +1,6 @@
 import { PDFParse } from 'pdf-parse';
 import { AppError } from '../utils/AppError.js';
+import { splitLinks } from './linkService.js';
 
 /** Every real PDF file starts with these bytes ("%PDF-"). */
 const PDF_MAGIC = Buffer.from('%PDF-');
@@ -10,17 +11,18 @@ export function looksLikePdf(buffer) {
 }
 
 /**
- * Pulls the plain text out of a PDF.
+ * Pulls the text out of a PDF, with its clickable links.
+ *   text:  plain text, as it reads on the page
+ *   lines: each line of text with the links on it ([{ text, links: [{ text, url }] }])
  * Throws a user-facing AppError when the PDF is damaged or password-protected.
  */
 export async function extractText(buffer) {
   const parser = new PDFParse({ data: new Uint8Array(buffer) });
   try {
-    const result = await parser.getText();
-    return {
-      text: (result.text || '').replace(/\r\n/g, '\n').trim(),
-      pages: result.total ?? result.pages?.length ?? null,
-    };
+    // parseHyperlinks writes each link in place as [text](url); splitLinks separates them again.
+    const result = await parser.getText({ parseHyperlinks: true });
+    const { text, lines } = splitLinks((result.text || '').replace(/\r\n/g, '\n').trim());
+    return { text, lines, pages: result.total ?? result.pages?.length ?? null };
   } catch (err) {
     if (err?.name === 'PasswordException') {
       throw new AppError(422, 'PDF_ENCRYPTED', 'This PDF is password-protected. Please upload an unlocked copy.');

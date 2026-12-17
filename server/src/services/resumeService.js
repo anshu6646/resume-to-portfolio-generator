@@ -2,6 +2,7 @@ import { useLlm } from '../config.js';
 import { AppError } from '../utils/AppError.js';
 import { isUsable, normalizeResume } from '../utils/normalize.js';
 import { parseWithHeuristics } from './heuristicParser.js';
+import { attachLinks, linkLinesForPrompt, textWithoutLinkWords } from './linkService.js';
 import { parseWithLlm } from './llm/index.js';
 import { cleanText, extractText, looksLikePdf } from './pdfService.js';
 import { buildReviewFlags } from './reviewService.js';
@@ -20,7 +21,7 @@ export async function processResume(buffer) {
     throw new AppError(415, 'NOT_A_PDF', 'This file is not a valid PDF. Please upload a resume in PDF format.');
   }
 
-  const { text: rawText, pages } = await extractText(buffer);
+  const { text: rawText, lines, pages } = await extractText(buffer);
   const text = cleanText(rawText);
   const hasText = text.length >= MIN_TEXT_LENGTH;
   const warnings = [];
@@ -30,7 +31,7 @@ export async function processResume(buffer) {
 
   if (useLlm()) {
     try {
-      parsed = await parseWithLlm(buffer);
+      parsed = await parseWithLlm(buffer, linkLinesForPrompt(lines));
       parser = 'llm';
     } catch (err) {
       // If Claude is unavailable, fall back to the rule-based parser rather than fail.
@@ -48,11 +49,12 @@ export async function processResume(buffer) {
         'No text could be found in this PDF. It may be a scanned image. Please upload a text-based PDF.',
       );
     }
-    parsed = parseWithHeuristics(text);
+    parsed = parseWithHeuristics(cleanText(textWithoutLinkWords(lines)));
     parser = 'heuristic';
   }
 
-  const resume = normalizeResume(parsed);
+  // Links hidden behind words like "GitHub" or "Live": fill any link field still empty.
+  const resume = normalizeResume(attachLinks(normalizeResume(parsed), lines));
   if (!isUsable(resume)) {
     throw new AppError(
       422,
@@ -62,7 +64,9 @@ export async function processResume(buffer) {
   }
 
   // Fields that don't appear in the PDF text (or are missing) are flagged for review.
-  const review = buildReviewFlags(resume, hasText ? text : null);
+  // The link URLs count as part of the resume text.
+  const urls = lines.flatMap((l) => l.links.map((link) => link.url)).join('\n');
+  const review = buildReviewFlags(resume, hasText ? `${text}\n${urls}` : null);
 
   return { resume, meta: { parser, pages, warnings, review } };
 }

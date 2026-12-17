@@ -17,6 +17,7 @@ const STEPS = ['Uploading your resume', 'Reading the PDF', 'Organising your deta
 const SAMPLES = [
   { label: 'Experienced developer', file: 'alex-sharma-fullstack.pdf' },
   { label: 'Fresher', file: 'priya-verma-fresher.pdf' },
+  { label: 'Student (hidden links)', file: 'rohan-mehta-mern.pdf' },
 ];
 
 export default function UploadPage({ onParsed }) {

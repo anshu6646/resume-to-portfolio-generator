@@ -48,6 +48,7 @@ export function toForm(resume) {
       description: s(p.description),
       techStack: commas(p.techStack),
       link: s(p.link),
+      repo: s(p.repo),
     })),
     skills: resume.skills.map((g) => ({ category: s(g.category), items: commas(g.items) })),
     certifications: resume.certifications.map((x) => ({ name: s(x.name), issuer: s(x.issuer), date: s(x.date) })),
@@ -132,7 +133,7 @@ export function fromForm(form) {
     ),
     projects: list(
       'projects',
-      (p) => ({ name: text(p.name), description: paragraph(p.description), techStack: splitCommas(p.techStack), link: url(p.link) }),
+      (p) => ({ name: text(p.name), description: paragraph(p.description), techStack: splitCommas(p.techStack), link: url(p.link), repo: url(p.repo) }),
       (p) => p.name,
     ),
     skills: list(
