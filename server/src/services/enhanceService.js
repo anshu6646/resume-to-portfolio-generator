@@ -30,14 +30,15 @@ export async function enhanceItems(items, rewrite = enhanceWithLlm) {
 }
 
 /**
- * Returns null if `suggestion` is a safe rewording of `original`,
- * otherwise a short reason ("unchanged", "tooLong", "newNumber: 50", "newTerm: Kubernetes").
+ * Returns null if `suggestion` is a safe rewording of `original`, otherwise a
+ * short reason: "unchanged", "tooLong", "newNumber: 50", "newTerm: Kubernetes",
+ * "removedNumber: 7", "removedTerm: Dockerfiles", "tenseChange: developed -> develop".
  */
 export function checkSuggestion(original, suggestion) {
   const before = tidy(original);
   const after = tidy(suggestion);
   if (!after) return 'empty';
-  if (after === before) return 'unchanged';
+  if (after.replace(/\s+/g, ' ') === before.replace(/\s+/g, ' ')) return 'unchanged';
   if (after.length > Math.max(before.length * 1.5, before.length + 40)) return 'tooLong';
 
   // Every number in the suggestion must already be in the original.
@@ -50,6 +51,43 @@ export function checkSuggestion(original, suggestion) {
   const newTerm = nameLikeTokens(after).find((t) => !isKnown(squash(t), knownWords));
   if (newTerm) return `newTerm: ${newTerm}`;
 
+  // ...and nothing factual may be dropped either: every number and name stays.
+  const keptNumbers = new Set(numbers(after));
+  const lostNumber = numbers(before).find((n) => !keptNumbers.has(n));
+  if (lostNumber) return `removedNumber: ${lostNumber}`;
+  const keptWords = new Set(tokens(after).map(squash));
+  const lostTerm = nameLikeTokens(before, { skipLabels: true }).find((t) => !isKnown(squash(t), keptWords));
+  if (lostTerm) return `removedTerm: ${lostTerm}`;
+
+  // "Developed" -> "Develop" reads as a to-do list, not as past work.
+  const tense = tenseChange(before, after);
+  if (tense) return `tenseChange: ${tense}`;
+
+  return null;
+}
+
+/** Common irregular past-tense verbs on resumes, and their present forms. */
+const IRREGULAR = { built: 'build', led: 'lead', wrote: 'write', ran: 'run', made: 'make', drove: 'drive', won: 'win', taught: 'teach', grew: 'grow' };
+
+/**
+ * Returns "Developed -> Develop" if a past-tense verb of the original was turned
+ * into its present form (and the past form is gone), otherwise null.
+ */
+function tenseChange(before, after) {
+  const oldWords = new Set(tokens(before).map((t) => t.toLowerCase()));
+  const newWords = new Set(tokens(after).map((t) => t.toLowerCase()));
+  for (const word of oldWords) {
+    if (newWords.has(word)) continue;
+    const presents = [];
+    if (IRREGULAR[word]) presents.push(IRREGULAR[word]);
+    else if (/[a-z]{3,}ed$/.test(word)) {
+      presents.push(word.slice(0, -1), word.slice(0, -2)); // "optimized" -> "optimize", "deployed" -> "deploy"
+      if (/([^aeiou])\1ed$/.test(word)) presents.push(word.slice(0, -3)); // "planned" -> "plan"
+      if (word.endsWith('ied')) presents.push(`${word.slice(0, -3)}y`); // "applied" -> "apply"
+    }
+    const present = presents.find((p) => p.length > 2 && !oldWords.has(p) && newWords.has(p));
+    if (present) return `${word} -> ${present}`;
+  }
   return null;
 }
 
@@ -73,10 +111,13 @@ const tokens = (s) =>
 /**
  * Words that look like names: "PostgreSQL", "AWS", "C++", "React" in the middle
  * of a sentence. A capital at the start of a sentence doesn't count.
+ * skipLabels ignores short headings like "Message Persistence:", which an
+ * edit may turn into prose.
  */
-function nameLikeTokens(s) {
+function nameLikeTokens(s, { skipLabels = false } = {}) {
   const out = [];
   for (const sentence of s.split(/(?<=[.!?:;])\s+|\n+/)) {
+    if (skipLabels && /:$/.test(sentence) && tokens(sentence).length <= 4) continue;
     tokens(sentence).forEach((t, i) => {
       if (t === 'I' || /^I['’]/.test(t)) return;
       const special = /[0-9+#]/.test(t) || /[A-Z]/.test(t.slice(1));

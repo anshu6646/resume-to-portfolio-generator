@@ -47,5 +47,10 @@ export function suggestionsByField(form, suggestions) {
       field.value = lines.join('\n');
     }
   }
+  // Never show a "suggestion" that is the same as what the user already has.
+  const same = (a, b) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+  for (const path of Object.keys(fields)) {
+    if (same(fields[path].value, fields[path].base)) delete fields[path];
+  }
   return fields;
 }

@@ -32,6 +32,39 @@ describe('checkSuggestion: rewording is allowed, new facts are not', () => {
     assert.equal(checkSuggestion('designed REST API endpoints for the app', 'Designed REST APIs for the app.'), null);
   });
 
+  it('rejects a change from past to present tense', () => {
+    assert.match(
+      checkSuggestion('Developed and deployed 2+ apps.', 'Develop and deploy 2+ apps.'),
+      /tenseChange: developed -> develop/,
+    );
+    assert.match(checkSuggestion('Optimized React components.', 'Optimize React components.'), /tenseChange/);
+    assert.match(checkSuggestion('Built a chat app.', 'Build a chat app.'), /tenseChange: built -> build/);
+    // A real rewording that keeps the tense is fine.
+    assert.equal(checkSuggestion('Worked on a chat app with React.', 'Built a chat app with React.'), null);
+  });
+
+  it('rejects a suggestion that drops a number or a name', () => {
+    assert.match(
+      checkSuggestion('Built 7 REST endpoints with Express and Mongoose.', 'Built REST endpoints with Express and Mongoose.'),
+      /removedNumber: 7/,
+    );
+    assert.match(
+      checkSuggestion('Containerized the app with independent Dockerfiles and Docker Compose.', 'Containerized the app with Docker Compose.'),
+      /removedTerm: Dockerfiles/,
+    );
+  });
+
+  it('lets short headings turn into prose', () => {
+    assert.equal(
+      checkSuggestion('Message Persistence: Built a MongoDB message layer.', 'Built a MongoDB message layer for persistence.'),
+      null,
+    );
+  });
+
+  it('treats whitespace-only differences as unchanged', () => {
+    assert.equal(checkSuggestion('Built a chat app\nwith React.', 'Built a chat app with React.'), 'unchanged');
+  });
+
   it('rejects padding and reports unchanged text', () => {
     assert.equal(checkSuggestion('Fixed bugs.', 'Fixed bugs.'), 'unchanged');
     assert.equal(checkSuggestion('Fixed bugs.', `Fixed bugs ${'very '.repeat(20)}carefully.`), 'tooLong');

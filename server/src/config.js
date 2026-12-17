@@ -18,7 +18,7 @@ export const config = {
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
   // Tried when the main model is overloaded. Set to empty to disable.
-  geminiFallbackModel: process.env.GEMINI_FALLBACK_MODEL ?? 'gemini-2.5-flash-lite',
+  geminiFallbackModel: process.env.GEMINI_FALLBACK_MODEL ?? 'gemini-3.5-flash-lite',
 
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
   anthropicModel: process.env.ANTHROPIC_MODEL || 'claude-opus-5-5',

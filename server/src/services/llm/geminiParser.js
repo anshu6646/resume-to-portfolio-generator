@@ -74,7 +74,13 @@ async function generateJson({ system, input, schema, jsonSchema: format, badOutp
       const fallback = config.geminiFallbackModel;
       if (!isTemporary(err) || !fallback || fallback === config.geminiModel) throw err;
       console.warn(`[gemini] ${config.geminiModel} unavailable; trying ${fallback}`);
-      interaction = await withRetry(() => request(fallback), 2);
+      try {
+        interaction = await withRetry(() => request(fallback), 2);
+      } catch (fallbackErr) {
+        // A broken backup (e.g. a retired model name) shouldn't hide the real problem.
+        console.warn(`[gemini] backup model failed: ${fallbackErr.status ?? ''} ${fallbackErr.message?.slice(0, 200)}`);
+        throw isTemporary(fallbackErr) ? fallbackErr : err;
+      }
     }
   } catch (err) {
     console.warn(`[gemini] request failed: ${err.status ?? ''} ${err.message?.slice(0, 200)}`);
