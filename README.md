@@ -17,6 +17,7 @@ Upload a PDF → the backend extracts and organises your details → a portfolio
 - **Structured profile data**: name, headline, about, education, experience and internships, skills (grouped), projects, certifications, achievements, contact links.
 - **Portfolio generation**: modern single-page portfolio with a sticky navbar, hero, timeline, project cards, skill groups and a contact section.
 - **Responsive**: mobile-first layout, plus a built-in **mobile preview** in a phone frame.
+- **Customize the look**: switch between **light and dark** themes and pick one of 7 **accent colours**. The choice is remembered in the browser and kept in the downloaded HTML.
 - **Download as HTML**: a self-contained static file (inline CSS, no JavaScript) ready for GitHub Pages or Netlify.
 - **Nothing empty, nothing invented**: sections without data are not shown (in the page or the navbar), and the parsers are built never to make up details.
 - **Error handling**: wrong file type, renamed non-PDFs, oversized, empty, damaged, password-protected or scanned PDFs, non-resume PDFs, AI service failures, and a backend that is down. Each gets a clear message.
@@ -32,9 +33,9 @@ Upload a PDF → the backend extracts and organises your details → a portfolio
 |---|---|---|
 | ![Full](screenshots/04-portfolio-full.png) | ![Mobile](screenshots/05-portfolio-mobile.png) | ![Fresher](screenshots/06-portfolio-fresher.png) |
 
-In-app mobile preview:
-
-![Mobile preview mode](screenshots/07-mobile-preview-mode.png)
+| Customize panel (dark theme) | Light theme, emerald accent | In-app mobile preview |
+|---|---|---|
+| ![Customize](screenshots/09-customize-panel.png) | ![Light emerald](screenshots/10-light-theme-emerald.png) | ![Mobile preview mode](screenshots/07-mobile-preview-mode.png) |
 
 ---
 
@@ -193,9 +194,11 @@ Missing information is always `null` or `[]`.
 
 5. **No empty sections.** [`client/src/utils/sections.js`](client/src/utils/sections.js) decides which sections have data. The navbar and the page both use that list, so they always match.
 
-6. **The portfolio is pure markup.** Portfolio components have no state or event handlers, and the mobile navbar scrolls sideways instead of needing a JS menu. That is why "Download HTML" can save the rendered DOM with the CSS inlined and get a working static site.
+6. **Themes are CSS variables (design tokens).** Portfolio components never use fixed colours. They use token classes such as `bg-surface`, `text-ink` and `bg-accent`, defined in [`client/src/index.css`](client/src/index.css). Light and dark are two sets of values chosen by a `data-theme` attribute, and the accent colour is the `--accent` variable ([`utils/theme.js`](client/src/utils/theme.js)). Switching themes changes no components, and because the attribute and variables sit on the portfolio element, the downloaded HTML keeps the chosen look.
 
-7. **Errors are safe to show.** Expected failures throw an `AppError(status, code, message)`. A single error-handling middleware turns everything into the same JSON shape, and unexpected errors are logged but never shown to users.
+7. **The portfolio is pure markup.** Portfolio components have no state or event handlers, and the mobile navbar scrolls sideways instead of needing a JS menu. That is why "Download HTML" can save the rendered DOM with the CSS inlined and get a working static site.
+
+8. **Errors are safe to show.** Expected failures throw an `AppError(status, code, message)`. A single error-handling middleware turns everything into the same JSON shape, and unexpected errors are logged but never shown to users.
 
 ### Adding a new section (e.g. "Languages")
 1. Add `languages: z.array(z.string())` to `ResumeSchema` (and `languages: []` to `emptyResume`).
@@ -214,10 +217,11 @@ Missing information is always `null` or `[]`.
 │       ├── api/resumeApi.js        Upload + client-side validation + friendly errors
 │       ├── components/
 │       │   ├── UploadPage.jsx      Drag & drop, progress steps, error messages
-│       │   ├── PortfolioView.jsx   Floating toolbar: back, desktop/mobile preview, download
+│       │   ├── PortfolioView.jsx   Floating toolbar: back, customize (theme + accent), preview, download
 │       │   └── portfolio/          The generated site: one component per section
 │       └── utils/
 │           ├── sections.js         Which sections to show + small formatters
+│           ├── theme.js            Accent presets, light/dark, remembered choice
 │           └── exportHtml.js       Builds the standalone HTML file
 ├── server/                         Express backend
 │   ├── src/

@@ -9,15 +9,15 @@ export default function Achievements({ certifications, achievements, title, mute
       <div className={both ? 'grid gap-10 lg:grid-cols-2' : ''}>
         {certifications.length > 0 && (
           <div>
-            {both && <h3 className="mb-4 text-sm font-semibold tracking-wide text-slate-500 uppercase">Certifications</h3>}
+            {both && <h3 className="mb-4 text-sm font-semibold tracking-wide text-muted uppercase">Certifications</h3>}
             <ul className={`grid gap-4 ${both ? '' : 'md:grid-cols-2'}`}>
               {certifications.map((c, i) => (
-                <li key={i} className="flex gap-4 rounded-xl border border-slate-200 bg-white p-4">
-                  <Award className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600" />
+                <li key={i} className="flex gap-4 rounded-xl border border-line bg-card p-4">
+                  <Award className="mt-0.5 h-5 w-5 shrink-0 text-accent-ink" />
                   <div>
-                    <p className="font-semibold text-slate-900">{c.name}</p>
+                    <p className="font-semibold text-ink">{c.name}</p>
                     {(c.issuer || c.date) && (
-                      <p className="mt-0.5 text-sm text-slate-500">{[c.issuer, c.date].filter(Boolean).join(' · ')}</p>
+                      <p className="mt-0.5 text-sm text-muted">{[c.issuer, c.date].filter(Boolean).join(' · ')}</p>
                     )}
                   </div>
                 </li>
@@ -27,12 +27,12 @@ export default function Achievements({ certifications, achievements, title, mute
         )}
         {achievements.length > 0 && (
           <div>
-            {both && <h3 className="mb-4 text-sm font-semibold tracking-wide text-slate-500 uppercase">Achievements</h3>}
+            {both && <h3 className="mb-4 text-sm font-semibold tracking-wide text-muted uppercase">Achievements</h3>}
             <ul className="space-y-4">
               {achievements.map((a, i) => (
-                <li key={i} className="flex gap-4 rounded-xl border border-slate-200 bg-white p-4">
+                <li key={i} className="flex gap-4 rounded-xl border border-line bg-card p-4">
                   <Trophy className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
-                  <p className="text-slate-700">{a}</p>
+                  <p className="text-body">{a}</p>
                 </li>
               ))}
             </ul>

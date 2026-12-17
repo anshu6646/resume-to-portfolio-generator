@@ -4,6 +4,64 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
+/*
+ * Portfolio colour tokens.
+ * Components use only these names (bg-surface, text-ink, bg-accent, ...), never
+ * fixed colours, so switching light/dark or the accent colour is just a change
+ * of CSS variables on the portfolio's root element. "inline" makes each class
+ * read the variable where it is used, so a parent element can override it.
+ */
+@theme inline {
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--pf-accent-text);
+  --color-surface: var(--pf-bg);
+  --color-surface-alt: var(--pf-bg-alt);
+  --color-hero: var(--pf-hero);
+  --color-nav: var(--pf-nav);
+  --color-card: var(--pf-card);
+  --color-chip: var(--pf-chip);
+  --color-line: var(--pf-line);
+  --color-ink: var(--pf-ink);
+  --color-body: var(--pf-text);
+  --color-muted: var(--pf-muted);
+}
+
+[data-theme] {
+  /* Default accent (indigo); the page sets its own on the root element. */
+  --accent: #4f46e5;
+  --accent-bright: #818cf8;
+}
+
+[data-theme="light"] {
+  --pf-bg: #ffffff;
+  --pf-bg-alt: #f8fafc;
+  --pf-hero: color-mix(in srgb, var(--accent) 7%, #ffffff);
+  --pf-nav: rgb(255 255 255 / 0.85);
+  --pf-card: #ffffff;
+  --pf-chip: #f1f5f9;
+  --pf-line: #e2e8f0;
+  --pf-ink: #0f172a;
+  --pf-text: #475569;
+  --pf-muted: #64748b;
+  --pf-accent-text: var(--accent);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --pf-bg: #020617;
+  --pf-bg-alt: #0b1120;
+  --pf-hero: #020617;
+  --pf-nav: rgb(2 6 23 / 0.85);
+  --pf-card: #0f172a;
+  --pf-chip: #1e293b;
+  --pf-line: #1e293b;
+  --pf-ink: #f8fafc;
+  --pf-text: #cbd5e1;
+  --pf-muted: #94a3b8;
+  --pf-accent-text: var(--accent-bright);
+  color-scheme: dark;
+}
+
 html {
   scroll-behavior: smooth;
 }

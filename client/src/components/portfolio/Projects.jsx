@@ -9,10 +9,10 @@ export default function Projects({ items, muted }) {
         {items.map((p, i) => (
           <article
             key={i}
-            className="group flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:border-indigo-200 hover:shadow-lg"
+            className="group flex flex-col rounded-2xl border border-line bg-card p-6 shadow-sm transition hover:-translate-y-1 hover:border-accent/40 hover:shadow-lg"
           >
             <div className="flex items-start justify-between gap-4">
-              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent-ink">
                 <FolderGit2 className="h-5 w-5" />
               </span>
               {p.link && (
@@ -20,19 +20,19 @@ export default function Projects({ items, muted }) {
                   href={p.link}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-indigo-600"
+                  className="inline-flex items-center gap-1 text-sm font-medium text-muted hover:text-accent-ink"
                   title={prettyUrl(p.link)}
                 >
                   View <ArrowUpRight className="h-4 w-4" />
                 </a>
               )}
             </div>
-            <h3 className="mt-5 text-lg font-semibold text-slate-900">{p.name}</h3>
-            {p.description && <p className="mt-2 flex-1 leading-relaxed text-slate-600">{p.description}</p>}
+            <h3 className="mt-5 text-lg font-semibold text-ink">{p.name}</h3>
+            {p.description && <p className="mt-2 flex-1 leading-relaxed text-body">{p.description}</p>}
             {p.techStack.length > 0 && (
               <ul className="mt-5 flex flex-wrap gap-2">
                 {p.techStack.map((t) => (
-                  <li key={t} className="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs text-slate-700">
+                  <li key={t} className="rounded-md bg-chip px-2 py-1 font-mono text-xs text-body">
                     {t}
                   </li>
                 ))}
