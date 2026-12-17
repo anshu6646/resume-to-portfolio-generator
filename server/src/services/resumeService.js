@@ -4,6 +4,7 @@ import { isUsable, normalizeResume } from '../utils/normalize.js';
 import { parseWithHeuristics } from './heuristicParser.js';
 import { parseWithLlm } from './llm/index.js';
 import { cleanText, extractText, looksLikePdf } from './pdfService.js';
+import { buildReviewFlags } from './reviewService.js';
 
 /** Fewer characters than this means the PDF is probably a scanned image. */
 const MIN_TEXT_LENGTH = 50;
@@ -11,7 +12,8 @@ const MIN_TEXT_LENGTH = 50;
 /**
  * The whole pipeline: PDF bytes in, clean portfolio data out.
  *
- *   validate PDF -> extract text -> parse (Claude, or rules) -> normalise -> check
+ *   validate PDF -> extract text -> parse (AI, or rules) -> normalise -> check
+ *   -> flag fields the user should review
  */
 export async function processResume(buffer) {
   if (!looksLikePdf(buffer)) {
@@ -59,5 +61,8 @@ export async function processResume(buffer) {
     );
   }
 
-  return { resume, meta: { parser, pages, warnings } };
+  // Fields that don't appear in the PDF text (or are missing) are flagged for review.
+  const review = buildReviewFlags(resume, hasText ? text : null);
+
+  return { resume, meta: { parser, pages, warnings, review } };
 }

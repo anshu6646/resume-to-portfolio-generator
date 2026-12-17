@@ -15,6 +15,7 @@ Upload a PDF → the backend extracts and organises your details → a portfolio
   - **AI parser (Google Gemini or Anthropic Claude)**: the model reads the PDF itself (layout, columns, even scanned pages) and returns JSON that must match a strict schema. You choose the provider with one setting.
   - **Rule-based parser**: works with **no API key**. It finds section headings, then uses regex and layout rules for each section.
 - **Structured profile data**: name, headline, about, education, experience and internships, skills (grouped), projects, certifications, achievements, contact links.
+- **Review before generating**: a review screen shows everything that was extracted, as an editable form. Fields the server could not find in the PDF text (an invented company, a skill that isn't in the resume, a reworded bullet) and missing key details (name, email, job title…) are highlighted with the reason. Fix them, confirm them with "It's correct", or remove whole entries. Reviewing is optional, and "Edit details" on the portfolio comes back here.
 - **Portfolio generation**: modern single-page portfolio with a sticky navbar, hero, timeline, project cards, skill groups and a contact section.
 - **Responsive**: mobile-first layout, plus a built-in **mobile preview** in a phone frame.
 - **Customize the look**: switch between **light and dark** themes and pick one of 7 **accent colours**. The choice is remembered in the browser and kept in the downloaded HTML.
@@ -32,6 +33,10 @@ Upload a PDF → the backend extracts and organises your details → a portfolio
 | Full portfolio (desktop) | Mobile | Fresher resume (fewer sections) |
 |---|---|---|
 | ![Full](screenshots/04-portfolio-full.png) | ![Mobile](screenshots/05-portfolio-mobile.png) | ![Fresher](screenshots/06-portfolio-fresher.png) |
+
+| Review screen | A flagged field | Review screen (mobile) |
+|---|---|---|
+| ![Review](screenshots/11-review-screen.png) | ![Flagged field](screenshots/12-review-flagged-field.png) | ![Review mobile](screenshots/13-review-mobile.png) |
 
 | Customize panel (dark theme) | Light theme, emerald accent | In-app mobile preview |
 |---|---|---|
@@ -138,10 +143,16 @@ If no AI key is set, the rule-based parser is used. If the AI service fails (for
     "certifications": [{ "name": "…", "issuer": "…", "date": "2024" }],
     "achievements":   ["…"]
   },
-  "meta": { "parser": "llm | heuristic", "pages": 1, "warnings": [] }
+  "meta": {
+    "parser": "llm | heuristic", "pages": 1, "warnings": [],
+    "review": {
+      "verified": true,
+      "flags": [{ "path": "experience.0.company", "reason": "Not found in your resume text. Please check it is correct." }]
+    }
+  }
 }
 ```
-Missing information is always `null` or `[]`.
+Missing information is always `null` or `[]`. `meta.review` lists the fields the user should check (see key decision 6); `verified` is `false` when the PDF had no text layer to check against.
 
 **Errors** always look like `{ "error": { "code": "…", "message": "…" } }`:
 
@@ -157,7 +168,7 @@ Missing information is always `null` or `[]`.
 | 500 | `INTERNAL_ERROR` | Unexpected; details are logged on the server, not sent to the user |
 
 ### `GET /api/health`
-`{ "status": "ok", "parser": "llm" | "heuristic" }`
+`{ "status": "ok", "parser": "llm" | "heuristic", "provider": "gemini" | "claude" | null }`
 
 ---
 
@@ -177,7 +188,11 @@ Missing information is always `null` or `[]`.
                                           │      └─ no key → rule-based parser
                                           │ 4. Normalise + validate (zod)
                                           │ 5. Reject if no resume content
- Portfolio page ◄── { resume, meta } ─────┘
+                                          │ 6. Check every value against the PDF text
+ Review page ◄──── { resume, meta } ──────┘     → meta.review.flags
+   └─ editable form, flagged fields highlighted
+   └─ fix / confirm / remove, then "Generate portfolio"
+ Portfolio page (built from the reviewed data)
    └─ sections rendered only if data exists
    └─ "Download HTML" → page markup + inline CSS → .html file
 ```
@@ -194,11 +209,13 @@ Missing information is always `null` or `[]`.
 
 5. **No empty sections.** [`client/src/utils/sections.js`](client/src/utils/sections.js) decides which sections have data. The navbar and the page both use that list, so they always match.
 
-6. **Themes are CSS variables (design tokens).** Portfolio components never use fixed colours. They use token classes such as `bg-surface`, `text-ink` and `bg-accent`, defined in [`client/src/index.css`](client/src/index.css). Light and dark are two sets of values chosen by a `data-theme` attribute, and the accent colour is the `--accent` variable ([`utils/theme.js`](client/src/utils/theme.js)). Switching themes changes no components, and because the attribute and variables sit on the portfolio element, the downloaded HTML keeps the chosen look.
+6. **Every value is checked against the PDF text** ([`reviewService.js`](server/src/services/reviewService.js)). An AI model can still slip in a detail that isn't in the resume, so after parsing the server compares each value with the extracted text. Both sides are reduced to lower-case letters and digits, so "LinkedIn.com/in/x" matches "https://www.linkedin.com/in/x" and phone numbers are compared digit by digit. Short values must appear in full; long text (about, descriptions, bullets) passes when at least 85% of its words appear, so line breaks and hyphenation don't cause false alarms; skill and tech lists name exactly which items are missing. Missing key details are flagged too. The check is deterministic, needs no second AI call, and found no false alarms on the sample resumes with either parser. It only *flags*: the user decides on the review screen ([`ReviewPage.jsx`](client/src/components/ReviewPage.jsx)), and the form is turned back into resume data by [`reviewForm.js`](client/src/utils/reviewForm.js).
 
-7. **The portfolio is pure markup.** Portfolio components have no state or event handlers, and the mobile navbar scrolls sideways instead of needing a JS menu. That is why "Download HTML" can save the rendered DOM with the CSS inlined and get a working static site.
+7. **Themes are CSS variables (design tokens).** Portfolio components never use fixed colours. They use token classes such as `bg-surface`, `text-ink` and `bg-accent`, defined in [`client/src/index.css`](client/src/index.css). Light and dark are two sets of values chosen by a `data-theme` attribute, and the accent colour is the `--accent` variable ([`utils/theme.js`](client/src/utils/theme.js)). Switching themes changes no components, and because the attribute and variables sit on the portfolio element, the downloaded HTML keeps the chosen look.
 
-8. **Errors are safe to show.** Expected failures throw an `AppError(status, code, message)`. A single error-handling middleware turns everything into the same JSON shape, and unexpected errors are logged but never shown to users.
+8. **The portfolio is pure markup.** Portfolio components have no state or event handlers, and the mobile navbar scrolls sideways instead of needing a JS menu. That is why "Download HTML" can save the rendered DOM with the CSS inlined and get a working static site.
+
+9. **Errors are safe to show.** Expected failures throw an `AppError(status, code, message)`. A single error-handling middleware turns everything into the same JSON shape, and unexpected errors are logged but never shown to users.
 
 ### Adding a new section (e.g. "Languages")
 1. Add `languages: z.array(z.string())` to `ResumeSchema` (and `languages: []` to `emptyResume`).
@@ -217,10 +234,12 @@ Missing information is always `null` or `[]`.
 │       ├── api/resumeApi.js        Upload + client-side validation + friendly errors
 │       ├── components/
 │       │   ├── UploadPage.jsx      Drag & drop, progress steps, error messages
-│       │   ├── PortfolioView.jsx   Floating toolbar: back, customize (theme + accent), preview, download
+│       │   ├── ReviewPage.jsx      Editable review form with highlighted fields
+│       │   ├── PortfolioView.jsx   Floating toolbar: back, edit details, customize (theme + accent), preview, download
 │       │   └── portfolio/          The generated site: one component per section
 │       └── utils/
 │           ├── sections.js         Which sections to show + small formatters
+│           ├── reviewForm.js       Resume ⇄ form values, removed entries
 │           ├── theme.js            Accent presets, light/dark, remembered choice
 │           └── exportHtml.js       Builds the standalone HTML file
 ├── server/                         Express backend
@@ -232,6 +251,7 @@ Missing information is always `null` or `[]`.
 │   │   ├── services/
 │   │   │   ├── resumeService.js    The pipeline: validate → extract → parse → normalise
 │   │   │   ├── pdfService.js       PDF checks and text extraction
+│   │   │   ├── reviewService.js    Flags values not found in the PDF text
 │   │   │   ├── llm/
 │   │   │   │   ├── index.js        Picks the provider from .env
 │   │   │   │   ├── prompt.js       Shared extraction rules
@@ -253,7 +273,9 @@ Missing information is always `null` or `[]`.
 ```bash
 npm test
 ```
-Tests cover the rule-based parser (header, sections, dates, wrapped bullets, skill groups), the "don't invent" behaviour for missing sections, the normaliser, link handling, PDF detection from file content, rejection of non-PDF and damaged files, and a full PDF-to-portfolio-data run on a sample resume.
+Tests cover the rule-based parser (header, sections, dates, wrapped bullets, skill groups), the "don't invent" behaviour for missing sections, the normaliser, link handling, PDF detection from file content, rejection of non-PDF and damaged files, a full PDF-to-portfolio-data run on a sample resume, and the review check (correct values pass even when formatted differently; an invented company, date, skill or reworded bullet is flagged; missing name/email/job title is flagged; scanned PDFs return `verified: false`).
+
+The review screen was tested in a browser (Edge via Puppeteer) with a resume containing a planted wrong company and an extra skill: both are highlighted; editing or confirming clears them; Remove/Undo work; the portfolio shows the edited data; "Edit details" goes back with the edits; a refresh keeps your place; no horizontal scrolling on a 390 px phone.
 
 Tested by hand: both sample resumes (with Gemini and with the rule-based parser), a `.txt` file renamed to `.pdf`, a damaged PDF, a password-protected PDF, a non-resume PDF (a short story), a scanned image-only resume (read by Gemini; a clear "scanned image" message without AI), a 6 MB file, a wrong form field, an invalid AI key and Gemini overload (503). Each gives the expected result or message.
 
@@ -261,6 +283,8 @@ Tested by hand: both sample resumes (with Gemini and with the rule-based parser)
 
 - The rule-based parser expects common section headings ("Experience", "Education"…). Unusual layouts parse best with the AI parser.
 - Scanned (image-only) PDFs need the AI parser, since there is no OCR in rule-based mode.
+- The review check only asks whether a value appears *somewhere* in the resume. A wrong company that is mentioned elsewhere (e.g. "Google" when the resume mentions Google Kick Start) is not flagged.
+- Edits on the review screen are kept when you generate the portfolio, but not if you refresh the review page before that.
 - One portfolio template (multiple templates were out of scope for this assessment).
 
 ## Privacy

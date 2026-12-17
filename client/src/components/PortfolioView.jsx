@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, Check, Download, Monitor, Moon, Palette, Smartphone, Sun, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Download, Monitor, Moon, Palette, PencilLine, Smartphone, Sun, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { buildPortfolioHtml, downloadPortfolio } from '../utils/exportHtml.js';
 import { ACCENTS, loadTheme, saveTheme, themeProps } from '../utils/theme.js';
@@ -6,9 +6,9 @@ import Portfolio from './portfolio/Portfolio.jsx';
 
 /**
  * Shows the generated portfolio with a floating toolbar:
- * start over, customise (light/dark + accent), desktop/mobile preview, download.
+ * start over, edit details, customise (light/dark + accent), desktop/mobile preview, download.
  */
-export default function PortfolioView({ resume, meta, onReset }) {
+export default function PortfolioView({ resume, meta, onReset, onEdit }) {
   const portfolioRef = useRef(null);
   const [mobile, setMobile] = useState(false);
   const [mobileHtml, setMobileHtml] = useState(null);
@@ -69,7 +69,15 @@ export default function PortfolioView({ resume, meta, onReset }) {
             onClick={onReset}
             className="inline-flex items-center gap-2 rounded-full px-4 py-2 font-medium hover:bg-white/10"
           >
-            <ArrowLeft className="h-4 w-4" /> <span className="hidden sm:inline">Upload another</span>
+            <ArrowLeft className="h-4 w-4" /> <span className="hidden lg:inline">Upload another</span>
+          </button>
+          <button
+            type="button"
+            onClick={onEdit}
+            title="Go back and edit the extracted details"
+            className="inline-flex items-center gap-2 rounded-full px-3 py-2 font-medium hover:bg-white/10"
+          >
+            <PencilLine className="h-4 w-4" /> <span className="hidden sm:inline">Edit details</span>
           </button>
 
           <Divider />

@@ -1,39 +1,78 @@
 import { useState } from 'react';
 import PortfolioView from './components/PortfolioView.jsx';
+import ReviewPage from './components/ReviewPage.jsx';
 import UploadPage from './components/UploadPage.jsx';
 
 const STORAGE_KEY = 'resume-to-portfolio:last-result';
 
-const loadSaved = () => {
+/**
+ * State saved in sessionStorage so a page refresh doesn't lose your place:
+ *   { result: { resume, meta }, stage: 'review' | 'portfolio' }
+ */
+function loadSaved() {
   try {
-    return JSON.parse(sessionStorage.getItem(STORAGE_KEY));
+    const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY));
+    if (saved?.result?.resume) return saved;
+    if (saved?.resume) return { result: saved, stage: 'portfolio' }; // older format
   } catch {
-    return null;
+    // ignore: start from the upload page
   }
-};
+  return { result: null, stage: 'upload' };
+}
+
+function save(state) {
+  try {
+    if (state.result) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    else sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore: the app still works, it just won't survive a refresh
+  }
+}
 
 /**
- * Two screens: the upload page, and the generated portfolio.
- * The last result is kept in sessionStorage so a page refresh doesn't lose it.
+ * Three steps: upload a resume -> review what was extracted -> the portfolio.
  */
 export default function App() {
-  const [result, setResult] = useState(loadSaved);
+  const [state, setState] = useState(loadSaved);
+  const { result, stage } = state;
 
-  const handleParsed = (data) => {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    setResult(data);
+  const go = (next) => {
+    save(next);
+    setState(next);
     window.scrollTo(0, 0);
   };
 
-  const handleReset = () => {
-    sessionStorage.removeItem(STORAGE_KEY);
-    setResult(null);
-    window.scrollTo(0, 0);
-  };
+  // Upload finished: show the review screen.
+  const handleParsed = (data) => go({ result: data, stage: 'review' });
 
-  return result ? (
-    <PortfolioView resume={result.resume} meta={result.meta} onReset={handleReset} />
-  ) : (
-    <UploadPage onParsed={handleParsed} />
+  // Review confirmed: keep the edited data and the flags still open, then show the portfolio.
+  const handleConfirmed = (resume, openFlags) =>
+    go({
+      result: { resume, meta: { ...result.meta, review: { ...result.meta?.review, flags: openFlags } } },
+      stage: 'portfolio',
+    });
+
+  const handleReset = () => go({ result: null, stage: 'upload' });
+
+  if (!result) return <UploadPage onParsed={handleParsed} />;
+
+  if (stage === 'review') {
+    return (
+      <ReviewPage
+        resume={result.resume}
+        review={result.meta?.review}
+        onConfirm={handleConfirmed}
+        onBack={handleReset}
+      />
+    );
+  }
+
+  return (
+    <PortfolioView
+      resume={result.resume}
+      meta={result.meta}
+      onReset={handleReset}
+      onEdit={() => go({ result, stage: 'review' })}
+    />
   );
 }
