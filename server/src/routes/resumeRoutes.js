@@ -1,6 +1,8 @@
 import { Router } from 'express';
-import { llmProvider } from '../config.js';
+import { z } from 'zod';
+import { llmProvider, useLlm } from '../config.js';
 import { uploadResume } from '../middleware/upload.js';
+import { enhanceItems } from '../services/enhanceService.js';
 import { processResume } from '../services/resumeService.js';
 import { AppError } from '../utils/AppError.js';
 
@@ -27,6 +29,37 @@ router.post('/resume/parse', uploadResume, async (req, res) => {
   const started = Date.now();
   const result = await processResume(req.file.buffer);
   console.log(`[resume] parsed "${req.file.originalname}" with ${result.meta.parser} in ${Date.now() - started} ms`);
+  res.json(result);
+});
+
+/** What the client may send to /resume/enhance. */
+const EnhanceRequest = z.object({
+  items: z
+    .array(z.object({ id: z.string().min(1).max(100), text: z.string().trim().min(1).max(3000) }))
+    .min(1)
+    .max(80),
+});
+
+/**
+ * POST /api/resume/enhance
+ * Body: { items: [{ id, text }] }  (about text, bullet points, project descriptions)
+ * 200: { suggestions: [{ id, text }], dropped }  only items whose wording changed.
+ * "dropped" counts suggestions removed because they added details (see enhanceService.js).
+ */
+router.post('/resume/enhance', async (req, res) => {
+  if (!useLlm()) {
+    throw new AppError(503, 'AI_UNAVAILABLE', 'AI writing help needs an AI API key on the server.');
+  }
+  const body = EnhanceRequest.safeParse(req.body);
+  if (!body.success) {
+    throw new AppError(400, 'INVALID_REQUEST', 'Send { items: [{ id, text }] } with 1 to 80 items.');
+  }
+
+  const started = Date.now();
+  const result = await enhanceItems(body.data.items);
+  console.log(
+    `[enhance] ${body.data.items.length} items -> ${result.suggestions.length} suggestions, ${result.dropped} dropped in ${Date.now() - started} ms`,
+  );
   res.json(result);
 });
 

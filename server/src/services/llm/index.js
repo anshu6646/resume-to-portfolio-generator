@@ -1,17 +1,23 @@
 import { llmProvider } from '../../config.js';
-import { parseWithClaude } from './claudeParser.js';
-import { parseWithGemini } from './geminiParser.js';
+import { enhanceWithClaude, parseWithClaude } from './claudeParser.js';
+import { enhanceWithGemini, parseWithGemini } from './geminiParser.js';
 
 /**
- * Sends the resume to whichever AI provider is configured.
- * Every provider gets the same prompt and must return data matching ResumeSchema,
- * so the rest of the app doesn't care which one ran.
+ * Sends work to whichever AI provider is configured.
+ * Every provider gets the same prompts and must return data matching the
+ * same zod schemas, so the rest of the app doesn't care which one ran.
  */
-const PARSERS = {
-  gemini: parseWithGemini,
-  claude: parseWithClaude,
+const PROVIDERS = {
+  gemini: { parse: parseWithGemini, enhance: enhanceWithGemini },
+  claude: { parse: parseWithClaude, enhance: enhanceWithClaude },
 };
 
+/** PDF buffer -> resume data. */
 export function parseWithLlm(pdfBuffer) {
-  return PARSERS[llmProvider()](pdfBuffer);
+  return PROVIDERS[llmProvider()].parse(pdfBuffer);
+}
+
+/** [{ id, text }] -> { items: [{ id, text }] } with reworded text. */
+export function enhanceWithLlm(items) {
+  return PROVIDERS[llmProvider()].enhance(items);
 }

@@ -3,30 +3,62 @@ import { z } from 'zod';
 import { config } from '../../config.js';
 import { ResumeSchema } from '../../schema/resumeSchema.js';
 import { AppError } from '../../utils/AppError.js';
+import { ENHANCE_PROMPT, EnhanceSchema, enhanceInput } from './enhancePrompt.js';
 import { SYSTEM_PROMPT, USER_PROMPT } from './prompt.js';
 
 let client;
 const getClient = () => (client ??= new GoogleGenAI({ apiKey: config.geminiApiKey }));
 
-// The same zod schema, converted to JSON Schema, tells Gemini the exact output shape.
-const { $schema, ...RESUME_JSON_SCHEMA } = z.toJSONSchema(ResumeSchema);
+/** A zod schema as JSON Schema, which tells Gemini the exact output shape. */
+const jsonSchema = (schema) => {
+  const { $schema, ...rest } = z.toJSONSchema(schema);
+  return rest;
+};
+const RESUME_JSON_SCHEMA = jsonSchema(ResumeSchema);
+const ENHANCE_JSON_SCHEMA = jsonSchema(EnhanceSchema);
 
 /**
  * Sends the PDF itself to Gemini and asks for JSON matching ResumeSchema.
  * Gemini reads the PDF directly (layout and scanned pages too).
  */
-export async function parseWithGemini(pdfBuffer) {
+export function parseWithGemini(pdfBuffer) {
+  return generateJson({
+    system: SYSTEM_PROMPT,
+    input: [
+      { type: 'document', data: pdfBuffer.toString('base64'), mime_type: 'application/pdf' },
+      { type: 'text', text: USER_PROMPT },
+    ],
+    schema: ResumeSchema,
+    jsonSchema: RESUME_JSON_SCHEMA,
+    badOutput: 'The resume could not be organised. Please try again.',
+  });
+}
+
+/** Asks Gemini to reword resume text items. Returns { items: [{ id, text }] }. */
+export function enhanceWithGemini(items) {
+  return generateJson({
+    system: ENHANCE_PROMPT,
+    input: [{ type: 'text', text: enhanceInput(items) }],
+    schema: EnhanceSchema,
+    jsonSchema: ENHANCE_JSON_SCHEMA,
+    badOutput: 'The AI returned an unexpected result. Please try again.',
+  });
+}
+
+/**
+ * One Gemini request that must return JSON matching `schema`.
+ * Retries temporary failures, then tries the backup model, and turns
+ * every failure into an AppError with a message safe to show users.
+ */
+async function generateJson({ system, input, schema, jsonSchema: format, badOutput }) {
   const request = (model) =>
     getClient().interactions.create(
       {
         model,
-        system_instruction: SYSTEM_PROMPT,
-        input: [
-          { type: 'document', data: pdfBuffer.toString('base64'), mime_type: 'application/pdf' },
-          { type: 'text', text: USER_PROMPT },
-        ],
+        system_instruction: system,
+        input,
         generation_config: { thinking_level: 'low', max_output_tokens: 16000 },
-        response_format: { type: 'text', mime_type: 'application/json', schema: RESUME_JSON_SCHEMA },
+        response_format: { type: 'text', mime_type: 'application/json', schema: format },
       },
       // The SDK's own retry re-sends a request body that was already used, which fails.
       // We retry ourselves instead, with a fresh request each time (see withRetry).
@@ -54,7 +86,7 @@ export async function parseWithGemini(pdfBuffer) {
     if (err.status === 503) {
       throw new AppError(503, 'LLM_BUSY', 'The AI service is very busy right now. Please try again in a minute.');
     }
-    throw new AppError(502, 'LLM_ERROR', 'The AI service failed to process the resume. Please try again.');
+    throw new AppError(502, 'LLM_ERROR', 'The AI service failed to respond. Please try again.');
   }
 
   // Never trust model output blindly: parse it, then check it against the schema.
@@ -62,12 +94,12 @@ export async function parseWithGemini(pdfBuffer) {
   try {
     data = JSON.parse(interaction.output_text ?? '');
   } catch {
-    throw new AppError(502, 'LLM_BAD_OUTPUT', 'The resume could not be organised. Please try again.');
+    throw new AppError(502, 'LLM_BAD_OUTPUT', badOutput);
   }
-  const result = ResumeSchema.safeParse(data);
+  const result = schema.safeParse(data);
   if (!result.success) {
     console.warn('[gemini] output did not match schema:', result.error.issues.slice(0, 3));
-    throw new AppError(502, 'LLM_BAD_OUTPUT', 'The resume could not be organised. Please try again.');
+    throw new AppError(502, 'LLM_BAD_OUTPUT', badOutput);
   }
   return result.data;
 }

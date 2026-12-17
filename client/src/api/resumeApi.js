@@ -23,10 +23,33 @@ export function validateFile(file) {
 export async function parseResume(file, { signal } = {}) {
   const body = new FormData();
   body.append('resume', file);
+  const data = await request('/api/resume/parse', { method: 'POST', body, signal });
+  if (!data?.resume) throw new ApiError('The server sent an unexpected response. Please try again.', 'BAD_RESPONSE');
+  return data;
+}
 
+/**
+ * Asks the AI to improve the wording of resume text.
+ * items: [{ id, text }]  ->  { suggestions: [{ id, text }], dropped }
+ */
+export async function enhanceText(items, { signal } = {}) {
+  const data = await request('/api/resume/enhance', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items }),
+    signal,
+  });
+  if (!Array.isArray(data?.suggestions)) {
+    throw new ApiError('The server sent an unexpected response. Please try again.', 'BAD_RESPONSE');
+  }
+  return data;
+}
+
+/** fetch() + JSON, with every failure turned into an ApiError with a friendly message. */
+async function request(url, options) {
   let res;
   try {
-    res = await fetch('/api/resume/parse', { method: 'POST', body, signal });
+    res = await fetch(url, options);
   } catch (err) {
     if (err.name === 'AbortError') throw err;
     throw new ApiError('Could not reach the server. Make sure the backend is running and try again.', 'NETWORK');
@@ -43,7 +66,6 @@ export async function parseResume(file, { signal } = {}) {
       data?.error?.code ?? 'HTTP_ERROR',
     );
   }
-  if (!data?.resume) throw new ApiError('The server sent an unexpected response. Please try again.', 'BAD_RESPONSE');
   return data;
 }
 

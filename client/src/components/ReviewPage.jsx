@@ -9,14 +9,19 @@ import {
   FolderGit2,
   GraduationCap,
   Info,
+  Loader2,
   Mail,
+  Sparkles,
   Trash2,
   Trophy,
   Undo2,
   User,
   Wrench,
+  X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { enhanceText, getParserMode } from '../api/resumeApi.js';
+import { buildEnhanceItems, suggestionsByField } from '../utils/enhance.js';
 import { fromForm, getAt, remapFlags, setAt, toForm } from '../utils/reviewForm.js';
 
 /**
@@ -44,6 +49,62 @@ export default function ReviewPage({ resume, review, onConfirm, onBack }) {
   };
   const setRemoved = (entryPath, removed) => setForm((f) => setAt(f, `${entryPath}._removed`, removed));
 
+  // --- "Improve wording with AI" -------------------------------------------
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [ai, setAi] = useState({ status: 'idle' }); // idle | loading | done | error
+  const [suggestions, setSuggestions] = useState({}); // { fieldPath: { base, value } }
+  const aiRequest = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    getParserMode().then((mode) => active && setAiAvailable(mode?.parser === 'llm'));
+    return () => {
+      active = false;
+      aiRequest.current?.abort();
+    };
+  }, []);
+
+  // A suggestion only applies while the field still has the text it was made from.
+  const suggestionFor = (path) => {
+    const s = suggestions[path];
+    return s && getAt(form, path) === s.base ? s : null;
+  };
+  const openSuggestions = Object.keys(suggestions).filter((path) => suggestionFor(path));
+  const dropSuggestion = (path) =>
+    setSuggestions(({ [path]: _gone, ...rest }) => rest);
+
+  const requestSuggestions = async () => {
+    const items = buildEnhanceItems(form);
+    if (!items.length) return;
+    aiRequest.current?.abort();
+    const controller = (aiRequest.current = new AbortController());
+    const snapshot = form;
+    setAi({ status: 'loading' });
+    try {
+      const { suggestions: list, dropped } = await enhanceText(items, { signal: controller.signal });
+      const byField = suggestionsByField(snapshot, list);
+      setSuggestions(byField);
+      setAi({ status: 'done', count: Object.keys(byField).length, dropped });
+      // Bring the first suggestion into view.
+      requestAnimationFrame(() =>
+        document.querySelector('[data-suggestion]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+      );
+    } catch (err) {
+      if (err.name !== 'AbortError') setAi({ status: 'error', message: err.message });
+    }
+  };
+
+  const acceptSuggestion = (path) => {
+    const s = suggestionFor(path);
+    if (s) update(path, s.value);
+    dropSuggestion(path);
+  };
+  const acceptAllSuggestions = () => {
+    setForm((f) => openSuggestions.reduce((acc, path) => setAt(acc, path, suggestions[path].value), f));
+    setResolved((r) => new Set([...r, ...openSuggestions]));
+    setSuggestions({});
+  };
+
   const submit = () => {
     const { resume: edited, indexMap } = fromForm(form);
     onConfirm(edited, remapFlags(openFlags, indexMap));
@@ -62,6 +123,10 @@ export default function ReviewPage({ resume, review, onConfirm, onBack }) {
         flag={flag && !resolved.has(path) ? flag : null}
         checked={Boolean(flag) && resolved.has(path)}
         onConfirm={() => resolve(path)}
+        suggestion={suggestionFor(path)?.value}
+        suggestionBase={suggestionFor(path)?.base}
+        onUseSuggestion={() => acceptSuggestion(path)}
+        onDismissSuggestion={() => dropSuggestion(path)}
         {...opts}
       />
     );
@@ -83,6 +148,16 @@ export default function ReviewPage({ resume, review, onConfirm, onBack }) {
 
       <main className="mx-auto -mt-16 max-w-3xl space-y-5 px-4">
         <Summary count={openFlags.length} verified={review?.verified !== false} />
+
+        {aiAvailable && buildEnhanceItems(form).length > 0 && (
+          <AiCard
+            state={ai}
+            open={openSuggestions.length}
+            onRequest={requestSuggestions}
+            onUseAll={acceptAllSuggestions}
+            onDismissAll={() => setSuggestions({})}
+          />
+        )}
 
         <Card icon={User} title="Basics" flagged={countIn('name') + countIn('headline') + countIn('about')}>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -295,6 +370,83 @@ function Card({ icon: Icon, title, flagged, children }) {
   );
 }
 
+/** "Improve wording with AI": the button, progress, and what came back. */
+function AiCard({ state, open, onRequest, onUseAll, onDismissAll }) {
+  const { status } = state;
+  return (
+    <section
+      aria-live="polite"
+      className="rounded-2xl bg-gradient-to-br from-violet-50 to-indigo-50 p-5 shadow-sm ring-1 ring-violet-200 sm:p-6"
+    >
+      <div className="flex flex-wrap items-start gap-4">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white">
+          <Sparkles className="h-5 w-5" />
+        </span>
+        <div className="min-w-0 flex-1 basis-60">
+          <h2 className="text-lg font-semibold text-slate-900">Improve wording with AI</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            {status === 'done' && open > 0
+              ? `${open} ${open === 1 ? 'suggestion' : 'suggestions'} below, marked in violet. Nothing changes until you accept it.`
+              : status === 'done'
+                ? state.count === 0
+                  ? 'Your text already reads well. No changes suggested.'
+                  : 'All suggestions handled.'
+                : 'Clearer, more professional wording for your summary, bullet points and project descriptions. Your facts stay the same, and nothing changes until you accept it.'}
+          </p>
+          {status === 'done' && state.dropped > 0 && (
+            <p className="mt-1 text-xs text-slate-500">
+              {state.dropped} {state.dropped === 1 ? 'suggestion was' : 'suggestions were'} left out because{' '}
+              {state.dropped === 1 ? 'it' : 'they'} added details that aren&apos;t in your resume.
+            </p>
+          )}
+          {status === 'error' && (
+            <p role="alert" className="mt-2 flex items-start gap-1.5 text-sm text-red-700">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {state.message}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {status === 'done' && open > 0 ? (
+            <>
+              <button
+                type="button"
+                onClick={onUseAll}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700"
+              >
+                <Check className="h-4 w-4" /> Use all
+              </button>
+              <button
+                type="button"
+                onClick={onDismissAll}
+                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-white/70"
+              >
+                Dismiss all
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onRequest}
+              disabled={status === 'loading'}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700 disabled:cursor-wait disabled:opacity-70"
+            >
+              {status === 'loading' ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Writing suggestions…
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-4 w-4" /> {status === 'idle' ? 'Suggest improvements' : 'Suggest again'}
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /** One item in a list section (a job, a project...), removable with undo. */
 function Entry({ title, removed, onRemove, children }) {
   if (removed) {
@@ -330,7 +482,23 @@ function Entry({ title, removed, onRemove, children }) {
   );
 }
 
-function Field({ id, label, value, onChange, flag, checked, onConfirm, multiline, rows = 3, type = 'text', placeholder }) {
+function Field({
+  id,
+  label,
+  value,
+  onChange,
+  flag,
+  checked,
+  onConfirm,
+  suggestion,
+  suggestionBase,
+  onUseSuggestion,
+  onDismissSuggestion,
+  multiline,
+  rows = 3,
+  type = 'text',
+  placeholder,
+}) {
   const cls = `w-full rounded-lg border bg-white px-3 py-2 text-[15px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-2 ${
     flag ? 'border-amber-400 bg-amber-50/40 focus:ring-amber-300' : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-200'
   }`;
@@ -366,6 +534,37 @@ function Field({ id, label, value, onChange, flag, checked, onConfirm, multiline
           <button type="button" onClick={onConfirm} className="font-semibold text-amber-900 underline underline-offset-2 hover:no-underline">
             It&apos;s correct
           </button>
+        </div>
+      )}
+      {suggestion != null && (
+        <div data-suggestion className="mt-2 rounded-lg border border-violet-200 bg-violet-50 p-3">
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-violet-700">
+            <Sparkles className="h-3.5 w-3.5" /> Suggested wording
+          </p>
+          <div className="mt-1 space-y-1 text-[15px] text-slate-800">
+            {/* Lines the AI left alone are faded, so the changes stand out. */}
+            {suggestion.split('\n').map((line, i) => (
+              <p key={i} className={line === suggestionBase?.split('\n')[i] ? 'text-slate-400' : undefined}>
+                {line}
+              </p>
+            ))}
+          </div>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              onClick={onUseSuggestion}
+              className="inline-flex items-center gap-1 rounded-md bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700"
+            >
+              <Check className="h-3.5 w-3.5" /> Use this
+            </button>
+            <button
+              type="button"
+              onClick={onDismissSuggestion}
+              className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-white"
+            >
+              <X className="h-3.5 w-3.5" /> Keep mine
+            </button>
+          </div>
         </div>
       )}
     </div>

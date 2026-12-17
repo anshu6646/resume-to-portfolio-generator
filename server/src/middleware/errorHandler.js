@@ -23,6 +23,13 @@ export function errorHandler(err, _req, res, _next) {
         : new AppError(400, 'UPLOAD_ERROR', 'The upload failed. Please upload a single PDF file in the "resume" field.');
   }
 
+  // Bad JSON bodies (from express.json).
+  if (err.type === 'entity.parse.failed') {
+    error = new AppError(400, 'INVALID_JSON', 'The request body is not valid JSON.');
+  } else if (err.type === 'entity.too.large') {
+    error = new AppError(413, 'BODY_TOO_LARGE', 'The request is too large.');
+  }
+
   if (!(error instanceof AppError)) {
     console.error('[unexpected error]', err);
     error = new AppError(500, 'INTERNAL_ERROR', 'Something went wrong while processing your resume. Please try again.');

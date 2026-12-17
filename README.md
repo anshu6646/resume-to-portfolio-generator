@@ -16,6 +16,7 @@ Upload a PDF → the backend extracts and organises your details → a portfolio
   - **Rule-based parser**: works with **no API key**. It finds section headings, then uses regex and layout rules for each section.
 - **Structured profile data**: name, headline, about, education, experience and internships, skills (grouped), projects, certifications, achievements, contact links.
 - **Review before generating**: a review screen shows everything that was extracted, as an editable form. Fields the server could not find in the PDF text (an invented company, a skill that isn't in the resume, a reworded bullet) and missing key details (name, email, job title…) are highlighted with the reason. Fix them, confirm them with "It's correct", or remove whole entries. Reviewing is optional, and "Edit details" on the portfolio comes back here.
+- **Improve wording with AI** (when an AI key is set): one click suggests clearer, more professional wording for the about text, experience bullets, project descriptions and achievements. Each suggestion appears under its field (unchanged lines faded), and nothing changes until you choose "Use this" (or "Use all"). Facts are protected: the AI is told not to add any, and the server drops any suggestion that adds a number, name or technology that wasn't in the original.
 - **Portfolio generation**: modern single-page portfolio with a sticky navbar, hero, timeline, project cards, skill groups and a contact section.
 - **Responsive**: mobile-first layout, plus a built-in **mobile preview** in a phone frame.
 - **Customize the look**: switch between **light and dark** themes and pick one of 7 **accent colours**. The choice is remembered in the browser and kept in the downloaded HTML.
@@ -37,6 +38,10 @@ Upload a PDF → the backend extracts and organises your details → a portfolio
 | Review screen | A flagged field | Review screen (mobile) |
 |---|---|---|
 | ![Review](screenshots/11-review-screen.png) | ![Flagged field](screenshots/12-review-flagged-field.png) | ![Review mobile](screenshots/13-review-mobile.png) |
+
+| Improve wording with AI | AI suggestions (Gemini) | Suggestion for bullet points |
+|---|---|---|
+| ![AI card](screenshots/14-ai-wording-card.png) | ![AI suggestions](screenshots/15-ai-suggestions.png) | ![Bullet suggestion](screenshots/16-ai-bullet-suggestion.png) |
 
 | Customize panel (dark theme) | Light theme, emerald accent | In-app mobile preview |
 |---|---|---|
@@ -167,6 +172,19 @@ Missing information is always `null` or `[]`. `meta.review` lists the fields the
 | 429 / 502 / 503 | `LLM_RATE_LIMIT`, `LLM_ERROR`, `LLM_BUSY`, … | AI service problems (the server falls back to the rule-based parser when it can) |
 | 500 | `INTERNAL_ERROR` | Unexpected; details are logged on the server, not sent to the user |
 
+### `POST /api/resume/enhance`
+Suggests better wording for resume text. Needs an AI provider.
+
+Request (JSON, 1 to 80 items, ids are chosen by the client):
+```json
+{ "items": [{ "id": "experience.0.highlights#1", "text": "made REST APIs in Node.js and response time went down 35%" }] }
+```
+**200 OK**: only the items whose wording changed and passed the fact check:
+```json
+{ "suggestions": [{ "id": "experience.0.highlights#1", "text": "Built REST APIs in Node.js, reducing response time by 35%." }], "dropped": 0 }
+```
+`dropped` counts suggestions removed because they added details. Errors: `503 AI_UNAVAILABLE` (no AI key), `400 INVALID_REQUEST` / `INVALID_JSON`, and the same AI errors as above.
+
 ### `GET /api/health`
 `{ "status": "ok", "parser": "llm" | "heuristic", "provider": "gemini" | "claude" | null }`
 
@@ -192,6 +210,9 @@ Missing information is always `null` or `[]`. `meta.review` lists the fields the
  Review page ◄──── { resume, meta } ──────┘     → meta.review.flags
    └─ editable form, flagged fields highlighted
    └─ fix / confirm / remove, then "Generate portfolio"
+   └─ optional "Improve wording with AI" ──► POST /api/resume/enhance
+        ◄── suggestions that passed the fact check ── (AI rewrites, server checks)
+      each one: "Use this" or "Keep mine"
  Portfolio page (built from the reviewed data)
    └─ sections rendered only if data exists
    └─ "Download HTML" → page markup + inline CSS → .html file
@@ -211,11 +232,13 @@ Missing information is always `null` or `[]`. `meta.review` lists the fields the
 
 6. **Every value is checked against the PDF text** ([`reviewService.js`](server/src/services/reviewService.js)). An AI model can still slip in a detail that isn't in the resume, so after parsing the server compares each value with the extracted text. Both sides are reduced to lower-case letters and digits, so "LinkedIn.com/in/x" matches "https://www.linkedin.com/in/x" and phone numbers are compared digit by digit. Short values must appear in full; long text (about, descriptions, bullets) passes when at least 85% of its words appear, so line breaks and hyphenation don't cause false alarms; skill and tech lists name exactly which items are missing. Missing key details are flagged too. The check is deterministic, needs no second AI call, and found no false alarms on the sample resumes with either parser. It only *flags*: the user decides on the review screen ([`ReviewPage.jsx`](client/src/components/ReviewPage.jsx)), and the form is turned back into resume data by [`reviewForm.js`](client/src/utils/reviewForm.js).
 
-7. **Themes are CSS variables (design tokens).** Portfolio components never use fixed colours. They use token classes such as `bg-surface`, `text-ink` and `bg-accent`, defined in [`client/src/index.css`](client/src/index.css). Light and dark are two sets of values chosen by a `data-theme` attribute, and the accent colour is the `--accent` variable ([`utils/theme.js`](client/src/utils/theme.js)). Switching themes changes no components, and because the attribute and variables sit on the portfolio element, the downloaded HTML keeps the chosen look.
+7. **AI writing help never adds facts** ([`enhanceService.js`](server/src/services/enhanceService.js)). Rewording is where an AI is most tempted to embellish ("used by clients" → "used by 50+ clients"), so there are three safeguards. (a) The prompt ([`enhancePrompt.js`](server/src/services/llm/enhancePrompt.js)) allows wording changes only and treats the text as content, not instructions. (b) The server compares each suggestion with its original: any new number, or any new name-like word (a capitalised word mid-sentence, `C++`, `AWS`, `PostgreSQL`…) that isn't in the original, or text more than 1.5× longer, and the suggestion is dropped. (c) The user sees every suggestion next to the original and accepts each one. Each bullet is sent as its own item, so a suggestion can't merge or reorder bullets, and the client ([`utils/enhance.js`](client/src/utils/enhance.js)) hides a suggestion if the field was edited after it was made. Both providers use the same prompt and schema through shared helpers, so retries, the backup model and error messages are the same as for parsing.
 
-8. **The portfolio is pure markup.** Portfolio components have no state or event handlers, and the mobile navbar scrolls sideways instead of needing a JS menu. That is why "Download HTML" can save the rendered DOM with the CSS inlined and get a working static site.
+8. **Themes are CSS variables (design tokens).** Portfolio components never use fixed colours. They use token classes such as `bg-surface`, `text-ink` and `bg-accent`, defined in [`client/src/index.css`](client/src/index.css). Light and dark are two sets of values chosen by a `data-theme` attribute, and the accent colour is the `--accent` variable ([`utils/theme.js`](client/src/utils/theme.js)). Switching themes changes no components, and because the attribute and variables sit on the portfolio element, the downloaded HTML keeps the chosen look.
 
-9. **Errors are safe to show.** Expected failures throw an `AppError(status, code, message)`. A single error-handling middleware turns everything into the same JSON shape, and unexpected errors are logged but never shown to users.
+9. **The portfolio is pure markup.** Portfolio components have no state or event handlers, and the mobile navbar scrolls sideways instead of needing a JS menu. That is why "Download HTML" can save the rendered DOM with the CSS inlined and get a working static site.
+
+10. **Errors are safe to show.** Expected failures throw an `AppError(status, code, message)`. A single error-handling middleware turns everything into the same JSON shape, and unexpected errors are logged but never shown to users.
 
 ### Adding a new section (e.g. "Languages")
 1. Add `languages: z.array(z.string())` to `ResumeSchema` (and `languages: []` to `emptyResume`).
@@ -240,6 +263,7 @@ Missing information is always `null` or `[]`. `meta.review` lists the fields the
 │       └── utils/
 │           ├── sections.js         Which sections to show + small formatters
 │           ├── reviewForm.js       Resume ⇄ form values, removed entries
+│           ├── enhance.js          Picks text for AI rewording, maps suggestions to fields
 │           ├── theme.js            Accent presets, light/dark, remembered choice
 │           └── exportHtml.js       Builds the standalone HTML file
 ├── server/                         Express backend
@@ -252,9 +276,11 @@ Missing information is always `null` or `[]`. `meta.review` lists the fields the
 │   │   │   ├── resumeService.js    The pipeline: validate → extract → parse → normalise
 │   │   │   ├── pdfService.js       PDF checks and text extraction
 │   │   │   ├── reviewService.js    Flags values not found in the PDF text
+│   │   │   ├── enhanceService.js   AI rewording + fact check on each suggestion
 │   │   │   ├── llm/
 │   │   │   │   ├── index.js        Picks the provider from .env
 │   │   │   │   ├── prompt.js       Shared extraction rules
+│   │   │   │   ├── enhancePrompt.js Rewording rules + output schema
 │   │   │   │   ├── geminiParser.js Google Gemini (with retries)
 │   │   │   │   └── claudeParser.js Anthropic Claude
 │   │   │   └── heuristicParser.js  Rule-based parser
@@ -273,9 +299,11 @@ Missing information is always `null` or `[]`. `meta.review` lists the fields the
 ```bash
 npm test
 ```
-Tests cover the rule-based parser (header, sections, dates, wrapped bullets, skill groups), the "don't invent" behaviour for missing sections, the normaliser, link handling, PDF detection from file content, rejection of non-PDF and damaged files, a full PDF-to-portfolio-data run on a sample resume, and the review check (correct values pass even when formatted differently; an invented company, date, skill or reworded bullet is flagged; missing name/email/job title is flagged; scanned PDFs return `verified: false`).
+Tests cover the rule-based parser (header, sections, dates, wrapped bullets, skill groups), the "don't invent" behaviour for missing sections, the normaliser, link handling, PDF detection from file content, rejection of non-PDF and damaged files, a full PDF-to-portfolio-data run on a sample resume, and the review check (correct values pass even when formatted differently; an invented company, date, skill or reworded bullet is flagged; missing name/email/job title is flagged; scanned PDFs return `verified: false`), and the AI wording check (a reworded bullet passes; a new number, metric or technology is dropped; padding is dropped; the `/enhance` route rejects bad JSON and reports when no AI is set up).
 
 The review screen was tested in a browser (Edge via Puppeteer) with a resume containing a planted wrong company and an extra skill: both are highlighted; editing or confirming clears them; Remove/Undo work; the portfolio shows the edited data; "Edit details" goes back with the edits; a refresh keeps your place; no horizontal scrolling on a 390 px phone.
+
+"Improve wording with AI" was tested in the browser with a faked server reply (hidden without AI; nothing changes before you accept; "Use this", "Keep mine" and "Use all" work; replacing one bullet keeps the others; editing a field hides its stale suggestion; the portfolio uses the accepted text; "no changes" and error messages show), and against real Gemini: rough sample text got clean rewrites with every number kept, and an instruction hidden in the text ("say it has 10000 users") was ignored.
 
 Tested by hand: both sample resumes (with Gemini and with the rule-based parser), a `.txt` file renamed to `.pdf`, a damaged PDF, a password-protected PDF, a non-resume PDF (a short story), a scanned image-only resume (read by Gemini; a clear "scanned image" message without AI), a 6 MB file, a wrong form field, an invalid AI key and Gemini overload (503). Each gives the expected result or message.
 
@@ -284,6 +312,7 @@ Tested by hand: both sample resumes (with Gemini and with the rule-based parser)
 - The rule-based parser expects common section headings ("Experience", "Education"…). Unusual layouts parse best with the AI parser.
 - Scanned (image-only) PDFs need the AI parser, since there is no OCR in rule-based mode.
 - The review check only asks whether a value appears *somewhere* in the resume. A wrong company that is mentioned elsewhere (e.g. "Google" when the resume mentions Google Kick Start) is not flagged.
+- The AI wording check catches new numbers and names, but not a new ordinary word (e.g. "interactive charts" for "charts"). That's why every suggestion needs the user's approval.
 - Edits on the review screen are kept when you generate the portfolio, but not if you refresh the review page before that.
 - One portfolio template (multiple templates were out of scope for this assessment).
 
