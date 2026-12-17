@@ -1,6 +1,6 @@
 import { PDFParse } from 'pdf-parse';
 import { AppError } from '../utils/AppError.js';
-import { splitLinks } from './linkService.js';
+import { placeLinks } from './linkService.js';
 
 /** Every real PDF file starts with these bytes ("%PDF-"). */
 const PDF_MAGIC = Buffer.from('%PDF-');
@@ -19,9 +19,12 @@ export function looksLikePdf(buffer) {
 export async function extractText(buffer) {
   const parser = new PDFParse({ data: new Uint8Array(buffer) });
   try {
-    // parseHyperlinks writes each link in place as [text](url); splitLinks separates them again.
-    const result = await parser.getText({ parseHyperlinks: true });
-    const { text, lines } = splitLinks((result.text || '').replace(/\r\n/g, '\n').trim());
+    const result = await parser.getText();
+    const text = (result.text || '').replace(/\r\n/g, '\n').trim();
+    // Clickable links (often hidden behind words like "GitHub"), in page order.
+    const info = await parser.getInfo({ parsePageInfo: true }).catch(() => null);
+    const annotations = (info?.pages ?? []).flatMap((page) => page?.links ?? []);
+    const { lines } = placeLinks(text, annotations);
     return { text, lines, pages: result.total ?? result.pages?.length ?? null };
   } catch (err) {
     if (err?.name === 'PasswordException') {

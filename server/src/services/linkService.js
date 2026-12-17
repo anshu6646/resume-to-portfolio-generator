@@ -2,24 +2,52 @@
  * Clickable links in the PDF.
  *
  * Most resumes hide their URLs behind words like "GitHub", "LinkedIn" or
- * "Live demo", so the URL never appears in the plain text. pdf-parse can
- * write each link in place as a Markdown link, "[GitHub](https://github.com/x)".
- * This module separates that into plain text plus a list of links, and fills
- * empty contact/project link fields from them.
+ * "Live demo", so the URL never appears in the plain text. The PDF's link
+ * annotations still have them: this module puts each one back on the line
+ * where it appears and fills empty contact/project link fields from them.
  */
 
-const MD_LINK_RE = /\[([^\]\n]*)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g;
+/** Visible link text without icon glyphs: "ð LinkedIn" -> "LinkedIn", "GitHub 2" -> "GitHub". */
+export const anchorWords = (raw) =>
+  (raw ?? '')
+    .split(/\s+/)
+    .filter((w) => /[\p{L}\p{N}]{2,}/u.test(w))
+    .join(' ');
 
 /**
- * "Snappy | [Live](https://a.app) | [GitHub](https://github.com/x/snappy)"
- * -> { text: "Snappy | Live | GitHub", lines: [{ text, links: [{ text, url }] }] }
+ * Puts the PDF's link annotations ([{ text, url }] in page order) back on the
+ * lines of text where they appear. Many resumes put icons inside links
+ * ("ð LinkedIn", "GitHub 2"), so each link is found by its visible text,
+ * searching forward from the previous link: two "GitHub" links on different
+ * project lines each land on their own line.
+ * Links that can't be placed are kept on an extra line at the end.
  */
-export function splitLinks(linkedText) {
-  const lines = linkedText.split('\n').map((line) => ({
-    text: line.replace(MD_LINK_RE, '$1'),
-    links: [...line.matchAll(MD_LINK_RE)].map((m) => ({ text: m[1].trim(), url: m[2] })),
-  }));
-  return { text: lines.map((l) => l.text).join('\n'), lines };
+export function placeLinks(text, annotations) {
+  const lines = text.split('\n').map((t) => ({ text: t, links: [] }));
+  const leftover = [];
+  let line = 0;
+  let offset = 0;
+
+  for (const a of annotations) {
+    if (!a?.url) continue;
+    const raw = (a.text ?? '').trim();
+    const words = anchorWords(raw);
+    const link = { text: words, raw, url: a.url };
+    let placed = false;
+    for (const needle of [raw, words].filter(Boolean)) {
+      for (let i = line; i < lines.length && !placed; i++) {
+        const at = lines[i].text.indexOf(needle, i === line ? offset : 0);
+        if (at >= 0) {
+          lines[i].links.push({ ...link, raw: needle });
+          [line, offset, placed] = [i, at + needle.length, true];
+        }
+      }
+      if (placed) break;
+    }
+    if (!placed) leftover.push(link);
+  }
+  if (leftover.length) lines.push({ text: '', links: leftover, unplaced: true });
+  return { text, lines };
 }
 
 /** Link words that only say "click here" ("Live", "GitHub"...), not content. */
@@ -36,7 +64,7 @@ export function textWithoutLinkWords(lines) {
       const generic = line.links.filter((link) => GENERIC_ANCHOR_RE.test(link.text));
       if (!generic.length) return line.text;
       let text = line.text;
-      for (const link of generic) text = text.replace(link.text, '');
+      for (const link of generic) text = text.replace(link.raw ?? link.text, '');
       return text
         .replace(/(?:\s*[|•·,]\s*){2,}/g, ' | ') // collapse separators left behind
         .replace(/^\s*[|•·,]\s*|\s*[|•·,]\s*$/g, '')
@@ -48,13 +76,18 @@ export function textWithoutLinkWords(lines) {
 /** The lines that contain links, written as [text](url), for the AI prompt. */
 export function linkLinesForPrompt(lines) {
   return lines
-    .filter((l) => l.links.some((link) => !link.url.startsWith('mailto:')))
-    .map((l) => l.links.reduce((s, link) => s.replace(link.text, `[${link.text}](${link.url})`), l.text).trim());
+    .filter((l) => l.links.some((link) => classifyUrl(link.url) !== 'email' && classifyUrl(link.url) !== 'phone'))
+    .map((l) => {
+      if (!l.text) return l.links.map((link) => `[${link.text}](${link.url})`).join(' | ');
+      return l.links.reduce((s, link) => s.replace(link.raw ?? link.text, `[${link.text}](${link.url})`), l.text).trim();
+    });
 }
 
 /** What a URL points to: a LinkedIn profile, a GitHub profile, a code repository, an email, or another website. */
 export function classifyUrl(url) {
   if (/^mailto:/i.test(url)) return 'email';
+  if (/^tel:/i.test(url)) return 'phone';
+  if (!/^https?:\/\//i.test(url)) return 'other';
   let u;
   try {
     u = new URL(url);
@@ -83,7 +116,10 @@ const squash = (s) => (s ?? '').normalize('NFKD').toLowerCase().replace(/[^a-z0-
  * A project link that is really a repository is moved to "repo".
  */
 export function attachLinks(resume, lines) {
-  const all = lines.flatMap((line, index) => line.links.map((link) => ({ ...link, index, kind: classifyUrl(link.url) })));
+  // Links whose line is unknown have no position: they can't belong to a project by position.
+  const all = lines.flatMap((line, index) =>
+    line.links.map((link) => ({ ...link, index: line.unplaced ? -1 : index, kind: classifyUrl(link.url) })),
+  );
   const used = new Set();
   const take = (link) => {
     used.add(link.url);
@@ -133,7 +169,7 @@ export function attachLinks(resume, lines) {
 
   // A personal website: an unused web link in the first few lines (the header).
   if (!c.website) {
-    const site = all.find((l) => l.kind === 'web' && l.index < 6 && !used.has(l.url));
+    const site = all.find((l) => l.kind === 'web' && l.index >= 0 && l.index < 6 && !used.has(l.url));
     if (site) c.website = take(site);
   }
   return resume;

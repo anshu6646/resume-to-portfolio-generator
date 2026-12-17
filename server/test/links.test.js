@@ -2,25 +2,45 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
 import { emptyResume } from '../src/schema/resumeSchema.js';
-import { attachLinks, classifyUrl, splitLinks, textWithoutLinkWords } from '../src/services/linkService.js';
+import { anchorWords, attachLinks, classifyUrl, placeLinks, textWithoutLinkWords } from '../src/services/linkService.js';
 import { processResume } from '../src/services/resumeService.js';
 import { templateSummary, writeSummary } from '../src/services/summaryService.js';
 import { normalizeResume } from '../src/utils/normalize.js';
 
 describe('clickable links', () => {
-  const linked = [
+  // Plain text as pdf-parse reads it, with icon glyphs inside the links (as in many LaTeX resumes),
+  // and the link annotations in page order.
+  const text = [
     'Asha Rao',
-    'asha@example.com | [LinkedIn](https://www.linkedin.com/in/asha) | [GitHub](https://github.com/asha)',
+    '# asha@example.com ð LinkedIn § GitHub',
     'PROJECTS',
-    'Snappy - Chat App | [Live](https://snappy.vercel.app/) | [Code](https://github.com/asha/snappy)',
+    'Snappy - Chat App | React GitHub 2 | Live Demo 2',
     '• Chat app with Socket.IO.',
-    'Notes App | [GitHub](https://github.com/asha/notes-app)',
+    'Notes App | GitHub 2',
   ].join('\n');
+  const annotations = [
+    { text: '# asha@example.com', url: 'mailto:asha@example.com' },
+    { text: 'ð LinkedIn', url: 'https://www.linkedin.com/in/asha' },
+    { text: '§ GitHub', url: 'https://github.com/asha' },
+    { text: 'GitHub 2', url: 'https://github.com/asha/snappy' },
+    { text: 'Live Demo 2', url: 'https://snappy.vercel.app/' },
+    { text: 'GitHub 2', url: 'https://github.com/asha/notes-app' },
+    { text: 'Somewhere else', url: 'https://example.com/elsewhere' },
+  ];
 
-  it('splits [text](url) into plain text and links', () => {
-    const { text, lines } = splitLinks(linked);
-    assert.match(text, /asha@example\.com \| LinkedIn \| GitHub/);
-    assert.deepEqual(lines[3].links.map((l) => l.text), ['Live', 'Code']);
+  it('puts each link on its own line, in order, despite icon glyphs', () => {
+    const { lines } = placeLinks(text, annotations);
+    assert.deepEqual(lines[1].links.map((l) => l.text), ['asha@example.com', 'LinkedIn', 'GitHub']);
+    assert.deepEqual(lines[3].links.map((l) => l.url), ['https://github.com/asha/snappy', 'https://snappy.vercel.app/']);
+    assert.deepEqual(lines[5].links.map((l) => l.url), ['https://github.com/asha/notes-app']);
+    // A link whose text isn't found is kept, on an extra line.
+    assert.equal(lines.at(-1).links[0].url, 'https://example.com/elsewhere');
+  });
+
+  it('strips icon glyphs from link text', () => {
+    assert.equal(anchorWords('ð LinkedIn'), 'LinkedIn');
+    assert.equal(anchorWords('GitHub 2'), 'GitHub');
+    assert.equal(anchorWords('Live Demo 2'), 'Live Demo');
   });
 
   it('classifies URLs', () => {
@@ -29,10 +49,11 @@ describe('clickable links', () => {
     assert.equal(classifyUrl('https://github.com/asha/snappy'), 'repo');
     assert.equal(classifyUrl('https://snappy.vercel.app/'), 'web');
     assert.equal(classifyUrl('mailto:asha@example.com'), 'email');
+    assert.equal(classifyUrl('tel:+91-9999999999'), 'phone');
   });
 
   it('fills empty contact and project links from the lines they are on', () => {
-    const { lines } = splitLinks(linked);
+    const { lines } = placeLinks(text, annotations);
     const resume = emptyResume();
     resume.projects = [
       { name: 'Snappy - Chat App', description: null, techStack: [], link: null, repo: null },
@@ -48,7 +69,7 @@ describe('clickable links', () => {
   });
 
   it('never overwrites a link the parser already found', () => {
-    const { lines } = splitLinks(linked);
+    const { lines } = placeLinks(text, annotations);
     const resume = emptyResume();
     resume.contact.github = 'https://github.com/someone-else';
     attachLinks(resume, lines);
@@ -56,9 +77,9 @@ describe('clickable links', () => {
   });
 
   it('removes "click here" words for the rule-based parser, but keeps bullets', () => {
-    const text = textWithoutLinkWords(splitLinks(linked).lines);
-    assert.match(text, /^Snappy - Chat App$/m);
-    assert.match(text, /^• Chat app with Socket\.IO\.$/m);
+    const cleaned = textWithoutLinkWords(placeLinks(text, annotations).lines);
+    assert.match(cleaned, /^Snappy - Chat App \| React$/m);
+    assert.match(cleaned, /^• Chat app with Socket\.IO\.$/m);
   });
 
   it('moves a repository given as a project link to "repo"', () => {
